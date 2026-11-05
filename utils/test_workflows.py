@@ -80,3 +80,11 @@ def test_pull_request_messages_are_not_indented_into_code_blocks() -> None:
 
         assert "const message = [" in workflow, name
         assert "const message = `" not in workflow, name
+
+
+def test_setup_uv_is_pinned_to_an_exact_release() -> None:
+    """O setup-uv não publica tag de major flutuante (`v10` não existe); a
+    referência precisa ser uma versão exata."""
+    action = (GITHUB / "actions" / "setup-uv" / "action.yml").read_text("utf-8")
+
+    assert re.search(r"astral-sh/setup-uv@v\d+\.\d+\.\d+", action)
