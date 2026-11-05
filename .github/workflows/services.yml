@@ -4,8 +4,9 @@ name: Services
 # schema e migrations do D1 primeiro, depois o Worker (o código novo pode
 # assumir o schema novo). Quando o commit que chega ao master é o de release
 # (`chore(master): release X`), o job final cria a tag e a GitHub Release
-# depois do deploy bem-sucedido; essa tag reinicia o ciclo do
-# release-please.yml e dispara a rotação das linhas de release.
+# depois do deploy bem-sucedido e dispara, por workflow_dispatch, a
+# rotação das linhas de release e o release-please.yml (tags e releases
+# criadas com o GITHUB_TOKEN não iniciam outros workflows).
 #
 # O deploy é pulado, sem falhar, quando CLOUDFLARE_API_TOKEN não está
 # configurado, exceto num commit de release, que exige o deploy de verdade.
@@ -36,7 +37,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
       - uses: pnpm/action-setup@v6
@@ -71,7 +72,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
       - uses: pnpm/action-setup@v6
@@ -310,7 +311,7 @@ jobs:
             git tag -a "$TAG" "$GITHUB_SHA" -m "Vectora Services $VERSION"
             git push origin "$TAG"
           fi
-      - name: Create GitHub Release and rotate release lines
+      - name: Create GitHub Release, rotate release lines and prepare the next release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.version.outputs.tag }}
@@ -328,3 +329,5 @@ jobs:
           gh workflow run rotate-release-lines.yml \
             --repo "$GITHUB_REPOSITORY" --ref master \
             --field "release_tag=$TAG" --field "target_branch=master"
+          gh workflow run release-please.yml \
+            --repo "$GITHUB_REPOSITORY" --ref master

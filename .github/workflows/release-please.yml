@@ -2,9 +2,11 @@ name: Release Please
 
 # Cada linha de release é calculada a partir do branch confiável. A PR de
 # release atualiza os arquivos de versão e o changelog listados em
-# .github/release-lines.json; a tag só é criada pelo workflow de deploy
-# depois que o Worker é publicado com sucesso. Essa tag dispara este
-# workflow para preparar a próxima versão.
+# .github/release-lines.json; a tag só é criada pelo job tag-release de
+# services.yml depois que o Worker é publicado com sucesso. Esse job
+# dispara este workflow por workflow_dispatch (tags e releases criadas com
+# o GITHUB_TOKEN não iniciam outros workflows) para preparar a próxima
+# versão.
 
 on:
   push:
@@ -26,8 +28,8 @@ permissions:
 
 jobs:
   release-please:
-    # O push que mescla uma PR de release aguarda o deploy do Worker.
-    # A tag criada por deploy.yml é o evento que libera esta automação.
+    # O push que mescla uma PR de release não gera outra: a próxima versão é
+    # preparada quando o tag-release termina o deploy e dispara este workflow.
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'push' &&
@@ -77,11 +79,8 @@ jobs:
             line_key=""
           fi
           if [[ -n "$line_key" ]]; then
-            if [[ "$line_key" == "development" ]]; then
-              release_target_branch="$maintenance_branch"
-            else
-              release_target_branch="$maintenance_branch"
-            fi
+            # As duas linhas publicam a release na linha de manutenção.
+            release_target_branch="$maintenance_branch"
             version_files="$(jq -er '.version_files | if type == "array" and length > 0 and all(.[]; type == "string" and length > 0) then join(" ") else error("version_files inválido") end' .github/release-lines.json)"
             pr_milestone="$maintenance_milestone"
             for file in $version_files; do
@@ -143,7 +142,8 @@ jobs:
           set -euo pipefail
           git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
           git fetch --tags --force origin
-          current_version="$(uv run python utils/release.py plan --print-current-version --files $VERSION_FILES)"
+          read -r -a release_files <<< "$VERSION_FILES"
+          current_version="$(uv run python utils/release.py plan --print-current-version --files "${release_files[@]}")"
           release_major_minor="${current_version%.*}"
           latest_tag="$(git tag --merged "origin/$TARGET_BRANCH" --list "v${release_major_minor}.*" --sort=-version:refname | head -n 1)"
           if [[ -n "$latest_tag" ]]; then
@@ -179,7 +179,8 @@ jobs:
             echo "Skipping unconfigured source branch $TARGET_BRANCH."
             exit 0
           fi
-          current_version="$(uv run python utils/release.py plan --print-current-version --files $VERSION_FILES)"
+          read -r -a release_files <<< "$VERSION_FILES"
+          current_version="$(uv run python utils/release.py plan --print-current-version --files "${release_files[@]}")"
           release_major_minor="${current_version%.*}"
           latest_tag="$(git tag --merged "$source_ref" --list "v${release_major_minor}.*" --sort=-version:refname | head -n 1)"
           if [[ -n "$latest_tag" ]]; then
@@ -196,13 +197,15 @@ jobs:
             echo "::error::Versão inválida nos arquivos de versão: $current_version" >&2
             exit 1
           fi
-          bump_flag=""
-          [[ "$RELEASE_MILESTONE" == *.x ]] && bump_flag="--bump-patch-for-minor-pre-major"
+          bump_args=()
+          if [[ "$RELEASE_MILESTONE" == *.x ]]; then
+            bump_args=(--bump-patch-for-minor-pre-major)
+          fi
           uv run python utils/release.py plan \
             --current-version "$current_version" \
             --commits-json "$RUNNER_TEMP/release-commits.json" \
-            --files $VERSION_FILES \
-            $bump_flag > "$RUNNER_TEMP/release-plan.json"
+            --files "${release_files[@]}" \
+            "${bump_args[@]}" > "$RUNNER_TEMP/release-plan.json"
           next_version="$(jq -er '.next_version' "$RUNNER_TEMP/release-plan.json")"
           bump="$(jq -er '.bump' "$RUNNER_TEMP/release-plan.json")"
           if [[ "$bump" == "none" ]]; then
@@ -263,8 +266,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          bump_flag=""
-          [[ "$RELEASE_MILESTONE" == *.x ]] && bump_flag="--bump-patch-for-minor-pre-major"
+          read -r -a release_files <<< "$VERSION_FILES"
+          bump_args=()
+          if [[ "$RELEASE_MILESTONE" == *.x ]]; then
+            bump_args=(--bump-patch-for-minor-pre-major)
+          fi
           if [[ "$RELEASE_BRANCH" != "$TARGET_BRANCH" ]]; then
             git reset --hard "$SOURCE_SHA"
           fi
@@ -272,8 +278,8 @@ jobs:
           uv run python utils/release.py plan \
             --current-version "$current_version" \
             --commits-json "$RUNNER_TEMP/release-commits.json" \
-            --files $VERSION_FILES \
-            --apply $bump_flag
+            --files "${release_files[@]}" \
+            --apply "${bump_args[@]}"
           uv run python utils/release.py normalize-changelog
           uv run python utils/release.py prepare-line \
             CHANGELOG.md .github/release-lines.json "$TARGET_BRANCH"
@@ -292,7 +298,8 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           if ! git diff --quiet; then
-            git add .github/release-lines.json CHANGELOG.md $VERSION_FILES
+            read -r -a release_files <<< "$VERSION_FILES"
+            git add .github/release-lines.json CHANGELOG.md "${release_files[@]}"
             git commit -m "chore(master): release $RELEASE_VERSION"
           fi
           git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"

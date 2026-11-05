@@ -33,13 +33,13 @@ runs:
   using: composite
   steps:
     - name: Set up Python ${{ inputs.python-version }}
-      uses: actions/setup-python@v6
+      uses: actions/setup-python@v7
       with:
         python-version: ${{ inputs.python-version }}
         architecture: ${{ inputs.architecture }}
 
     - name: Install uv (cache nativo keyed em uv.lock)
-      uses: astral-sh/setup-uv@v7
+      uses: astral-sh/setup-uv@v10
       with:
         version: ${{ inputs.uv-version }}
         enable-cache: true
@@ -49,8 +49,10 @@ runs:
       if: ${{ inputs.sync == 'true' }}
       shell: bash
       working-directory: ${{ inputs.working-directory }}
+      env:
+        ALL_EXTRAS: ${{ inputs.all-extras }}
       run: |
-        if [ "${{ inputs.all-extras }}" = "true" ]; then
+        if [ "$ALL_EXTRAS" = "true" ]; then
           uv sync --frozen --all-extras
         else
           uv sync --frozen
