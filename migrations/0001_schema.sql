@@ -532,6 +532,24 @@ CREATE UNIQUE INDEX IF NOT EXISTS organization_members_one_owner_idx
 CREATE UNIQUE INDEX IF NOT EXISTS entitlements_organization_idx
   ON entitlements(organization_id, feature) WHERE organization_id IS NOT NULL;
 
+-- Convite para entrar numa organização: o token só existe no email; aqui fica o
+-- hash. Ocupa um assento enquanto está pendente e não expirado.
+CREATE TABLE IF NOT EXISTS organization_invites (
+  id              TEXT PRIMARY KEY,
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  email           TEXT NOT NULL,
+  role            TEXT NOT NULL CHECK (role IN ('admin', 'member')),
+  token_hash      TEXT NOT NULL UNIQUE,
+  invited_by      TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  status          TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'revoked')),
+  expires_at      TEXT NOT NULL,
+  created_at      TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at      TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS organization_invites_org_idx
+  ON organization_invites(organization_id, status);
+
 -- Seeds legados removidos da biblioteca pública. DELETE é idempotente e
 -- mantém a limpeza efetiva quando o schema é reaplicado em um banco existente.
 DELETE FROM skills_catalog

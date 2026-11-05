@@ -121,3 +121,23 @@ export function accountDeletedHtml(name: string, deletionDate: string): string {
     <p style="color:#94a3b8;font-size:14px">Olá, ${name}. Sua conta e todos os dados serão apagados permanentemente em ${deletionDate}. Se mudar de ideia, é só entrar de novo antes dessa data.</p>
   `);
 }
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+export function organizationInviteHtml(
+  organizationName: string,
+  role: "admin" | "member",
+  acceptUrl: string,
+): string {
+  const roleLabel = role === "admin" ? "administrador" : "membro";
+  return shell(`
+    <p style="color:#94a3b8;font-size:14px">Você foi convidado para a organização <strong>${escapeHtml(organizationName)}</strong> no Vectora como ${roleLabel}. O convite expira em 7 dias.</p>
+    <a href="${acceptUrl}" style="display:inline-block;background:${BRAND_BLUE};color:#fff;padding:12px 24px;border-radius:12px;text-decoration:none;font-size:14px;font-weight:600;margin:16px 0">Aceitar convite →</a>
+  `);
+}

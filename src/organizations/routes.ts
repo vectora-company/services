@@ -18,6 +18,21 @@ import {
   grantEntitlement,
 } from "../entitlements/store";
 import type { Env } from "../gateway/types";
+import { organizationInviteHtml } from "../lib/email";
+import { enqueueEmail } from "../lib/queue";
+import {
+  acceptInvite,
+  createInvite,
+  emailIsMember,
+  findInviteByToken,
+  getInvite,
+  hasPendingInvite,
+  listPendingInvites,
+  reissueInvite,
+  revokeInvite,
+  seatsInUse,
+  type InviteView,
+} from "./invites";
 import {
   createOrganization,
   currentOwner,
@@ -48,6 +63,15 @@ const MemberPatch = z
   })
   .strict()
   .refine((body) => body.role !== undefined || body.status !== undefined);
+
+const InviteBody = z
+  .object({
+    email: z.string().trim().toLowerCase().max(254).pipe(z.email()),
+    role: z.enum(["admin", "member"]).default("member"),
+  })
+  .strict();
+
+const AcceptBody = z.object({ token: z.string().min(1).max(256) }).strict();
 
 const TransferBody = z.object({ userId: z.string().min(1).max(128) }).strict();
 
@@ -165,6 +189,171 @@ organizations.put("/admin/:id/entitlements/:feature", async (c) => {
     ...body.data,
   });
   return c.json(granted);
+});
+
+/** Convites exigem owner ou admin; o admin só mexe em convites de membro. */
+function canManageInvite(actor: Membership, role: InviteView["role"]): boolean {
+  if (actor.role === "owner") return true;
+  return actor.role === "admin" && role === "member";
+}
+
+async function sendInviteEmail(
+  c: Ctx,
+  organizationName: string,
+  invite: InviteView,
+  token: string,
+): Promise<void> {
+  await enqueueEmail(c.env, {
+    to: invite.email,
+    subject: `Convite para ${organizationName} — Vectora`,
+    html: organizationInviteHtml(
+      organizationName,
+      invite.role,
+      `${c.env.APP_URL}/organizations/invites?token=${token}`,
+    ),
+  });
+}
+
+organizations.post("/invites/accept", async (c) => {
+  const userId = await requireUserId(c);
+  if (!userId) return c.json({ error: "unauthorized" }, 401);
+
+  const body = AcceptBody.safeParse(
+    await c.req.json<unknown>().catch(() => null),
+  );
+  if (!body.success) return c.json({ error: "invalid_body" }, 400);
+
+  const invite = await findInviteByToken(c.env.DB, body.data.token);
+  if (!invite) return c.json({ error: "not_found" }, 404);
+
+  const user = await c.env.DB.prepare("SELECT email FROM users WHERE id = ?")
+    .bind(userId)
+    .first<{ email: string }>();
+  if (!user || user.email.toLowerCase() !== invite.email) {
+    return c.json({ error: "forbidden" }, 403);
+  }
+  if (invite.status !== "pending" || invite.expired) {
+    return c.json({ error: "invite_unusable" }, 410);
+  }
+  if (invite.organizationStatus === "suspended") {
+    return c.json({ error: "organization_suspended" }, 403);
+  }
+  if (await getMembership(c.env.DB, invite.organizationId, userId)) {
+    return c.json({ error: "already_member" }, 409);
+  }
+  const organization = await getOrganization(c.env.DB, invite.organizationId);
+  if (!organization || organization.seatsUsed >= organization.seatLimit) {
+    return c.json({ error: "seat_limit_reached" }, 409);
+  }
+
+  if (!(await acceptInvite(c.env.DB, invite, userId))) {
+    return c.json({ error: "invite_unusable" }, 410);
+  }
+  return c.json({ organizationId: invite.organizationId, role: invite.role });
+});
+
+organizations.post("/:id/invites", async (c) => {
+  const found = await access(c, c.req.param("id"));
+  if (isResponse(found)) return found;
+  if (found.membership.role === "member") {
+    return c.json({ error: "forbidden" }, 403);
+  }
+
+  const body = InviteBody.safeParse(
+    await c.req.json<unknown>().catch(() => null),
+  );
+  if (!body.success) return c.json({ error: "invalid_body" }, 400);
+  if (!canManageInvite(found.membership, body.data.role)) {
+    return c.json({ error: "forbidden" }, 403);
+  }
+
+  const { id } = found.organization;
+  if (
+    (await emailIsMember(c.env.DB, id, body.data.email)) ||
+    (await hasPendingInvite(c.env.DB, id, body.data.email))
+  ) {
+    return c.json({ error: "already_invited" }, 409);
+  }
+  if ((await seatsInUse(c.env.DB, id)) >= found.organization.seatLimit) {
+    return c.json({ error: "seat_limit_reached" }, 409);
+  }
+
+  const { invite, token } = await createInvite(c.env.DB, {
+    organizationId: id,
+    email: body.data.email,
+    role: body.data.role,
+    invitedBy: found.userId,
+  });
+  await sendInviteEmail(c, found.organization.name, invite, token);
+  return c.json(invite, 201);
+});
+
+organizations.get("/:id/invites", async (c) => {
+  const found = await access(c, c.req.param("id"));
+  if (isResponse(found)) return found;
+  if (found.membership.role === "member") {
+    return c.json({ error: "forbidden" }, 403);
+  }
+  return c.json({
+    invites: await listPendingInvites(c.env.DB, found.organization.id),
+  });
+});
+
+organizations.delete("/:id/invites/:inviteId", async (c) => {
+  const found = await access(c, c.req.param("id"));
+  if (isResponse(found)) return found;
+  if (found.membership.role === "member") {
+    return c.json({ error: "forbidden" }, 403);
+  }
+
+  const invite = await getInvite(
+    c.env.DB,
+    found.organization.id,
+    c.req.param("inviteId"),
+  );
+  if (!invite || invite.status !== "pending") {
+    return c.json({ error: "not_found" }, 404);
+  }
+  if (!canManageInvite(found.membership, invite.role)) {
+    return c.json({ error: "forbidden" }, 403);
+  }
+
+  await revokeInvite(c.env.DB, found.organization.id, invite.id);
+  return c.body(null, 204);
+});
+
+organizations.post("/:id/invites/:inviteId/resend", async (c) => {
+  const found = await access(c, c.req.param("id"));
+  if (isResponse(found)) return found;
+  if (found.membership.role === "member") {
+    return c.json({ error: "forbidden" }, 403);
+  }
+
+  const current = await getInvite(
+    c.env.DB,
+    found.organization.id,
+    c.req.param("inviteId"),
+  );
+  if (!current || current.status !== "pending") {
+    return c.json({ error: "not_found" }, 404);
+  }
+  if (!canManageInvite(found.membership, current.role)) {
+    return c.json({ error: "forbidden" }, 403);
+  }
+
+  const reissued = await reissueInvite(
+    c.env.DB,
+    found.organization.id,
+    current.id,
+  );
+  if (!reissued) return c.json({ error: "not_found" }, 404);
+  await sendInviteEmail(
+    c,
+    found.organization.name,
+    reissued.invite,
+    reissued.token,
+  );
+  return c.json(reissued.invite);
 });
 
 organizations.get("/:id", async (c) => {
