@@ -45,25 +45,6 @@ const expiry = () =>
     .replace("T", " ")
     .slice(0, 19);
 
-/** Assentos ocupados: membros ativos mais convites pendentes não expirados. */
-export async function seatsInUse(
-  db: D1Database,
-  organizationId: string,
-): Promise<number> {
-  const row = await db
-    .prepare(
-      `SELECT
-         (SELECT COUNT(*) FROM organization_members
-           WHERE organization_id = ?1 AND status = 'active')
-       + (SELECT COUNT(*) FROM organization_invites
-           WHERE organization_id = ?1 AND status = 'pending'
-             AND expires_at > datetime('now')) AS used`,
-    )
-    .bind(organizationId)
-    .first<{ used: number }>();
-  return row?.used ?? 0;
-}
-
 export async function emailIsMember(
   db: D1Database,
   organizationId: string,
@@ -96,7 +77,11 @@ export async function hasPendingInvite(
   return row !== null;
 }
 
-/** Cria o convite e devolve a visão pública mais o token em claro (para o email). */
+/**
+ * Cria o convite e devolve a visão pública mais o token em claro (para o
+ * email). A checagem de assentos e a inserção são um único comando, então
+ * pedidos concorrentes não passam do limite; devolve `null` sem assento livre.
+ */
 export async function createInvite(
   db: D1Database,
   input: {
@@ -105,15 +90,21 @@ export async function createInvite(
     role: InviteRole;
     invitedBy: string;
   },
-): Promise<{ invite: InviteView; token: string }> {
+): Promise<{ invite: InviteView; token: string } | null> {
   const id = crypto.randomUUID();
   const token = randomToken();
   const expiresAt = expiry();
-  await db
+  const result = await db
     .prepare(
       `INSERT INTO organization_invites
          (id, organization_id, email, role, token_hash, invited_by, expires_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7
+        WHERE (SELECT COUNT(*) FROM organization_members
+                WHERE organization_id = ?2 AND status = 'active')
+            + (SELECT COUNT(*) FROM organization_invites
+                WHERE organization_id = ?2 AND status = 'pending'
+                  AND expires_at > datetime('now'))
+            < (SELECT seat_limit FROM organizations WHERE id = ?2)`,
     )
     .bind(
       id,
@@ -125,6 +116,7 @@ export async function createInvite(
       expiresAt,
     )
     .run();
+  if (result.meta.changes !== 1) return null;
   return {
     invite: {
       id,
@@ -261,7 +253,7 @@ export async function acceptInvite(
   db: D1Database,
   invite: InviteLookup,
   userId: string,
-): Promise<boolean> {
+): Promise<"accepted" | "unusable" | "no_seat"> {
   const claimed = await db
     .prepare(
       `UPDATE organization_invites SET status = 'accepted', updated_at = datetime('now')
@@ -269,14 +261,27 @@ export async function acceptInvite(
     )
     .bind(invite.id)
     .run();
-  if (claimed.meta.changes !== 1) return false;
+  if (claimed.meta.changes !== 1) return "unusable";
   try {
-    await db
+    const inserted = await db
       .prepare(
-        "INSERT INTO organization_members (organization_id, user_id, role) VALUES (?, ?, ?)",
+        `INSERT INTO organization_members (organization_id, user_id, role)
+         SELECT ?1, ?2, ?3
+          WHERE (SELECT COUNT(*) FROM organization_members
+                  WHERE organization_id = ?1 AND status = 'active')
+              < (SELECT seat_limit FROM organizations WHERE id = ?1)`,
       )
       .bind(invite.organizationId, userId, invite.role)
       .run();
+    if (inserted.meta.changes !== 1) {
+      await db
+        .prepare(
+          "UPDATE organization_invites SET status = 'pending' WHERE id = ?",
+        )
+        .bind(invite.id)
+        .run();
+      return "no_seat";
+    }
   } catch (error) {
     await db
       .prepare(
@@ -286,5 +291,5 @@ export async function acceptInvite(
       .run();
     throw error;
   }
-  return true;
+  return "accepted";
 }

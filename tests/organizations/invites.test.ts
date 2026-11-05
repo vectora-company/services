@@ -457,3 +457,44 @@ describe("POST /invites/accept", () => {
     ).toBe(409);
   });
 });
+
+describe("concorrência no limite de assentos", () => {
+  it("convites simultâneos não passam do limite", async () => {
+    const h = harness();
+    const owner = await makeUser();
+    const orgId = await createOrg(h, owner, 3);
+
+    const results = await Promise.all(
+      Array.from({ length: 6 }, (_, i) =>
+        h.call(owner, "POST", `/${orgId}/invites`, {
+          email: `guest${i}@example.com`,
+        }),
+      ),
+    );
+    expect(results.filter((r) => r.status === 201)).toHaveLength(2);
+    expect(results.filter((r) => r.status === 409)).toHaveLength(4);
+  });
+
+  it("aceites simultâneos não passam do limite", async () => {
+    const h = harness();
+    const owner = await makeUser();
+    const guests = await Promise.all([makeUser(), makeUser(), makeUser()]);
+    const orgId = await createOrg(h, owner, 4);
+    const tokens: string[] = [];
+    for (const guest of guests) {
+      await h.call(owner, "POST", `/${orgId}/invites`, { email: guest.email });
+      tokens.push(h.lastToken());
+    }
+    await env.DB.prepare("UPDATE organizations SET seat_limit = 2 WHERE id = ?")
+      .bind(orgId)
+      .run();
+
+    const results = await Promise.all(
+      guests.map((guest, i) =>
+        h.call(guest, "POST", "/invites/accept", { token: tokens[i] }),
+      ),
+    );
+    expect(results.filter((r) => r.status === 200)).toHaveLength(1);
+    expect(results.filter((r) => r.status === 409)).toHaveLength(2);
+  });
+});

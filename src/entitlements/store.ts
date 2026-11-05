@@ -1,3 +1,4 @@
+import { recordAudit, type AuditAction } from "../audit/store";
 import {
   EntitlementSchema,
   evaluateEntitlement,
@@ -5,6 +6,7 @@ import {
   type EntitlementDecision,
   type EntitlementFeature,
 } from "../contracts";
+import { revokeFeatureSessions, type RevokeReason } from "./sessions";
 
 interface EntitlementRow {
   account_id: string;
@@ -26,6 +28,8 @@ export interface GrantInput {
   validFrom: string;
   validUntil: string;
   limits: Entitlement["limits"];
+  /** Quem concedeu; fica na trilha de auditoria. */
+  actorId?: string | null;
 }
 
 function toEntitlement(row: EntitlementRow): Entitlement {
@@ -142,7 +146,164 @@ export async function grantEntitlement(
     candidate.feature,
   );
   if (!stored) throw new Error("falha ao gravar o entitlement");
+  await afterChange(db, existing, stored, input.actorId ?? null, new Date());
   return stored;
+}
+
+function isReduction(before: Entitlement, after: Entitlement): boolean {
+  const tighter = (a?: number, b?: number) =>
+    b !== undefined && (a === undefined || b < a);
+  return (
+    Date.parse(after.validUntil) < Date.parse(before.validUntil) ||
+    tighter(
+      before.limits.maxConcurrentSessions,
+      after.limits.maxConcurrentSessions,
+    ) ||
+    tighter(before.limits.maxDevices, after.limits.maxDevices)
+  );
+}
+
+/**
+ * Registra a mudança na auditoria e derruba as sessões que dependiam do
+ * entitlement anterior quando o novo não libera mais o recurso ou libera menos.
+ */
+async function afterChange(
+  db: D1Database,
+  before: Entitlement | null,
+  after: Entitlement,
+  actorId: string | null,
+  now: Date,
+): Promise<void> {
+  const decision = evaluateEntitlement(after, after.feature, now);
+  let action: AuditAction;
+  let reason: RevokeReason | null = null;
+  if (!decision.allowed) {
+    switch (decision.reason) {
+      case "revoked":
+        action = "entitlement.revoked";
+        reason = "entitlement_revoked";
+        break;
+      case "suspended":
+        action = "entitlement.suspended";
+        reason = "entitlement_suspended";
+        break;
+      case "expired":
+        action = "entitlement.expired";
+        reason = "entitlement_expired";
+        break;
+      default:
+        action = "entitlement.changed";
+        reason = "entitlement_revoked";
+    }
+  } else if (
+    before &&
+    evaluateEntitlement(before, before.feature, now).allowed
+  ) {
+    if (isReduction(before, after)) {
+      action = "entitlement.changed";
+      reason = "entitlement_downgraded";
+    } else {
+      action = "entitlement.renewed";
+    }
+  } else {
+    action = "entitlement.granted";
+  }
+
+  await recordAudit(db, {
+    action,
+    actorId,
+    accountId: after.accountId,
+    organizationId: after.organizationId,
+    feature: after.feature,
+    detail: {
+      revision: after.revision,
+      status: after.status,
+      validUntil: after.validUntil,
+    },
+  });
+  if (reason) await revokeForEntitlement(db, after, reason);
+}
+
+async function revokeForEntitlement(
+  db: D1Database,
+  entitlement: Entitlement,
+  reason: RevokeReason,
+): Promise<number> {
+  return revokeFeatureSessions(
+    db,
+    entitlement.organizationId
+      ? {
+          kind: "organization",
+          organizationId: entitlement.organizationId,
+          feature: entitlement.feature,
+        }
+      : {
+          kind: "account",
+          accountId: entitlement.accountId,
+          feature: entitlement.feature,
+        },
+    reason,
+  );
+}
+
+/**
+ * Marca como expirados os entitlements ativos cuja validade terminou,
+ * registrando a expiração e derrubando as sessões dependentes. Devolve quantos
+ * mudaram. Pensado para o cron.
+ */
+export async function expireDueEntitlements(
+  db: D1Database,
+  now: Date = new Date(),
+): Promise<number> {
+  const { results } = await db
+    .prepare(
+      `SELECT account_id, organization_id, feature FROM entitlements
+        WHERE status = 'active' AND valid_until <= ?`,
+    )
+    .bind(now.toISOString())
+    .all<{
+      account_id: string;
+      organization_id: string | null;
+      feature: EntitlementFeature;
+    }>();
+  let changed = 0;
+  for (const row of results) {
+    const claimed = await db
+      .prepare(
+        `UPDATE entitlements
+            SET status = 'expired', revision = revision + 1, updated_at = datetime('now')
+          WHERE account_id = ? AND COALESCE(organization_id, '') = ? AND feature = ?
+            AND status = 'active' AND valid_until <= ?`,
+      )
+      .bind(
+        row.account_id,
+        row.organization_id ?? "",
+        row.feature,
+        now.toISOString(),
+      )
+      .run();
+    if (claimed.meta.changes !== 1) continue;
+    const entitlement = await getEntitlement(
+      db,
+      row.account_id,
+      row.organization_id,
+      row.feature,
+    );
+    if (!entitlement) continue;
+    await recordAudit(db, {
+      action: "entitlement.expired",
+      accountId: entitlement.accountId,
+      organizationId: entitlement.organizationId,
+      feature: entitlement.feature,
+      detail: {
+        revision: entitlement.revision,
+        validUntil: entitlement.validUntil,
+      },
+    });
+    await revokeForEntitlement(db, entitlement, "entitlement_expired");
+    changed += 1;
+  }
+  return changed;
 }
 
 export interface EntitlementOutcome {

@@ -550,6 +550,44 @@ CREATE TABLE IF NOT EXISTS organization_invites (
 CREATE INDEX IF NOT EXISTS organization_invites_org_idx
   ON organization_invites(organization_id, status);
 
+-- Trilha de auditoria: só acrescenta. Sem chave estrangeira de propósito, para
+-- o registro sobreviver à remoção de conta, organização ou membro.
+CREATE TABLE IF NOT EXISTS audit_events (
+  id              TEXT PRIMARY KEY,
+  occurred_at     TEXT NOT NULL DEFAULT (datetime('now')),
+  actor_id        TEXT,
+  action          TEXT NOT NULL,
+  account_id      TEXT,
+  organization_id TEXT,
+  feature         TEXT,
+  detail          TEXT
+);
+
+CREATE INDEX IF NOT EXISTS audit_events_org_idx
+  ON audit_events(organization_id, occurred_at) WHERE organization_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS audit_events_account_idx
+  ON audit_events(account_id, occurred_at) WHERE account_id IS NOT NULL;
+
+-- Sessão de uso de um recurso liberada por um entitlement. Perde a validade
+-- quando o entitlement, a participação ou a organização deixam de permitir.
+CREATE TABLE IF NOT EXISTS feature_sessions (
+  id                   TEXT PRIMARY KEY,
+  account_id           TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  organization_id      TEXT,
+  feature              TEXT NOT NULL,
+  entitlement_revision INTEGER NOT NULL,
+  token_hash           TEXT NOT NULL UNIQUE,
+  expires_at           TEXT NOT NULL,
+  revoked_at           TEXT,
+  revoked_reason       TEXT,
+  created_at           TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS feature_sessions_account_idx
+  ON feature_sessions(account_id, feature);
+CREATE INDEX IF NOT EXISTS feature_sessions_org_idx
+  ON feature_sessions(organization_id, feature) WHERE organization_id IS NOT NULL;
+
 -- Seeds legados removidos da biblioteca pública. DELETE é idempotente e
 -- mantém a limpeza efetiva quando o schema é reaplicado em um banco existente.
 DELETE FROM skills_catalog

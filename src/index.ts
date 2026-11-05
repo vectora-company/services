@@ -40,6 +40,7 @@ import { runDiscovery } from "./registry/discovery";
 import { reconcilePendingPromotions } from "./issues/promotion";
 import { telemetry } from "./telemetry/routes";
 import { entitlements } from "./entitlements/routes";
+import { expireDueEntitlements } from "./entitlements/store";
 import { organizations } from "./organizations/routes";
 import { handleQueue } from "./queue-consumer";
 import type { Env } from "./gateway/types";
@@ -112,6 +113,7 @@ export default {
   ): Promise<void> {
     ctx.waitUntil(enqueueExpiredUserDeletions(env).then(() => undefined));
     ctx.waitUntil(expireGiftSubscriptions(env.DB).then(() => undefined));
+    ctx.waitUntil(expireDueEntitlements(env.DB).then(() => undefined));
     ctx.waitUntil(runDiscovery(env));
     ctx.waitUntil(reconcilePendingIssueResponses(env));
     ctx.waitUntil(reconcilePendingPromotions(env));

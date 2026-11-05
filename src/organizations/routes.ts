@@ -9,6 +9,7 @@
 import type { Context } from "hono";
 import { Hono } from "hono";
 import { z } from "zod";
+import { clampLimit, listAudit, recordAudit } from "../audit/store";
 import { requireAdmin } from "../auth/roles";
 import { requireUserId } from "../auth/routes";
 import { EntitlementFeatureSchema } from "../contracts";
@@ -18,6 +19,7 @@ import {
   grantEntitlement,
 } from "../entitlements/store";
 import type { Env } from "../gateway/types";
+import { revokeFeatureSessions } from "../entitlements/sessions";
 import { organizationInviteHtml } from "../lib/email";
 import { enqueueEmail } from "../lib/queue";
 import {
@@ -30,7 +32,6 @@ import {
   listPendingInvites,
   reissueInvite,
   revokeInvite,
-  seatsInUse,
   type InviteView,
 } from "./invites";
 import {
@@ -129,6 +130,11 @@ organizations.post("/", async (c) => {
     userId,
     body.data.name,
   );
+  await recordAudit(c.env.DB, {
+    action: "organization.created",
+    actorId: userId,
+    organizationId: organization.id,
+  });
   return c.json({ ...organization, role: "owner" }, 201);
 });
 
@@ -157,6 +163,19 @@ organizations.put("/admin/:id", async (c) => {
   }
 
   await updateOrganization(c.env.DB, organization.id, body.data);
+  await recordAudit(c.env.DB, {
+    action: "organization.updated",
+    actorId: adminId,
+    organizationId: organization.id,
+    detail: body.data,
+  });
+  if (body.data.status === "suspended") {
+    await revokeFeatureSessions(
+      c.env.DB,
+      { kind: "organization_all", organizationId: organization.id },
+      "organization_suspended",
+    );
+  }
   return c.json(await getOrganization(c.env.DB, organization.id));
 });
 
@@ -186,6 +205,7 @@ organizations.put("/admin/:id/entitlements/:feature", async (c) => {
     accountId: owner,
     organizationId,
     feature: feature.data,
+    actorId: adminId,
     ...body.data,
   });
   return c.json(granted);
@@ -211,6 +231,26 @@ async function sendInviteEmail(
       invite.role,
       `${c.env.APP_URL}/organizations/invites?token=${token}`,
     ),
+  });
+}
+
+/** Remove o membro, derruba as sessões dele na organização e audita. */
+async function dropMember(c: Ctx, found: Access, targetId: string) {
+  await removeMember(c.env.DB, found.organization.id, targetId);
+  await revokeFeatureSessions(
+    c.env.DB,
+    {
+      kind: "member",
+      organizationId: found.organization.id,
+      accountId: targetId,
+    },
+    "member_removed",
+  );
+  await recordAudit(c.env.DB, {
+    action: "member.removed",
+    actorId: found.userId,
+    accountId: targetId,
+    organizationId: found.organization.id,
   });
 }
 
@@ -246,9 +286,17 @@ organizations.post("/invites/accept", async (c) => {
     return c.json({ error: "seat_limit_reached" }, 409);
   }
 
-  if (!(await acceptInvite(c.env.DB, invite, userId))) {
-    return c.json({ error: "invite_unusable" }, 410);
-  }
+  const outcome = await acceptInvite(c.env.DB, invite, userId);
+  if (outcome === "no_seat")
+    return c.json({ error: "seat_limit_reached" }, 409);
+  if (outcome === "unusable") return c.json({ error: "invite_unusable" }, 410);
+  await recordAudit(c.env.DB, {
+    action: "invite.accepted",
+    actorId: userId,
+    accountId: userId,
+    organizationId: invite.organizationId,
+    detail: { inviteId: invite.id, role: invite.role },
+  });
   return c.json({ organizationId: invite.organizationId, role: invite.role });
 });
 
@@ -274,17 +322,21 @@ organizations.post("/:id/invites", async (c) => {
   ) {
     return c.json({ error: "already_invited" }, 409);
   }
-  if ((await seatsInUse(c.env.DB, id)) >= found.organization.seatLimit) {
-    return c.json({ error: "seat_limit_reached" }, 409);
-  }
-
-  const { invite, token } = await createInvite(c.env.DB, {
+  const created = await createInvite(c.env.DB, {
     organizationId: id,
     email: body.data.email,
     role: body.data.role,
     invitedBy: found.userId,
   });
+  if (!created) return c.json({ error: "seat_limit_reached" }, 409);
+  const { invite, token } = created;
   await sendInviteEmail(c, found.organization.name, invite, token);
+  await recordAudit(c.env.DB, {
+    action: "invite.created",
+    actorId: found.userId,
+    organizationId: id,
+    detail: { inviteId: invite.id, role: invite.role },
+  });
   return c.json(invite, 201);
 });
 
@@ -319,6 +371,12 @@ organizations.delete("/:id/invites/:inviteId", async (c) => {
   }
 
   await revokeInvite(c.env.DB, found.organization.id, invite.id);
+  await recordAudit(c.env.DB, {
+    action: "invite.revoked",
+    actorId: found.userId,
+    organizationId: found.organization.id,
+    detail: { inviteId: invite.id },
+  });
   return c.body(null, 204);
 });
 
@@ -353,7 +411,27 @@ organizations.post("/:id/invites/:inviteId/resend", async (c) => {
     reissued.invite,
     reissued.token,
   );
+  await recordAudit(c.env.DB, {
+    action: "invite.resent",
+    actorId: found.userId,
+    organizationId: found.organization.id,
+    detail: { inviteId: current.id },
+  });
   return c.json(reissued.invite);
+});
+
+organizations.get("/:id/audit", async (c) => {
+  const found = await access(c, c.req.param("id"));
+  if (isResponse(found)) return found;
+  if (found.membership.role === "member") {
+    return c.json({ error: "forbidden" }, 403);
+  }
+  const events = await listAudit(
+    c.env.DB,
+    { organizationId: found.organization.id },
+    clampLimit(c.req.query("limit")),
+  );
+  return c.json({ events });
 });
 
 organizations.get("/:id", async (c) => {
@@ -416,6 +494,36 @@ organizations.patch("/:id/members/:userId", async (c) => {
   }
 
   await updateMember(c.env.DB, found.organization.id, targetId, body.data);
+  const memberAudit = {
+    actorId: found.userId,
+    accountId: targetId,
+    organizationId: found.organization.id,
+  };
+  if (body.data.role !== undefined) {
+    await recordAudit(c.env.DB, {
+      ...memberAudit,
+      action: "member.role_changed",
+      detail: { from: target.role, to: body.data.role },
+    });
+  }
+  if (body.data.status !== undefined) {
+    await recordAudit(c.env.DB, {
+      ...memberAudit,
+      action: "member.status_changed",
+      detail: { from: target.status, to: body.data.status },
+    });
+    if (body.data.status === "suspended") {
+      await revokeFeatureSessions(
+        c.env.DB,
+        {
+          kind: "member",
+          organizationId: found.organization.id,
+          accountId: targetId,
+        },
+        "member_suspended",
+      );
+    }
+  }
   return c.json({
     userId: targetId,
     role: body.data.role ?? target.role,
@@ -431,7 +539,7 @@ organizations.delete("/:id/members/:userId", async (c) => {
   if (targetId === found.userId) {
     if (found.membership.role === "owner")
       return c.json({ error: "use_transfer" }, 409);
-    await removeMember(c.env.DB, found.organization.id, targetId);
+    await dropMember(c, found, targetId);
     return c.body(null, 204);
   }
 
@@ -444,7 +552,7 @@ organizations.delete("/:id/members/:userId", async (c) => {
     return c.json({ error: "forbidden" }, 403);
   }
 
-  await removeMember(c.env.DB, found.organization.id, targetId);
+  await dropMember(c, found, targetId);
   return c.body(null, 204);
 });
 
@@ -476,6 +584,12 @@ organizations.post("/:id/transfer", async (c) => {
     found.userId,
     body.data.userId,
   );
+  await recordAudit(c.env.DB, {
+    action: "organization.transferred",
+    actorId: found.userId,
+    organizationId: found.organization.id,
+    detail: { from: found.userId, to: body.data.userId },
+  });
   return c.json({
     organizationId: found.organization.id,
     owner: body.data.userId,
