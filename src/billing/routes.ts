@@ -10,6 +10,7 @@ import { Hono } from "hono";
 import Stripe from "stripe";
 import type { Env } from "../gateway/types";
 import { requireUserId } from "../auth/routes";
+import { timingSafeEqual } from "../gateway/auth";
 import { invoicePaidHtml, invoiceFailedHtml } from "../lib/email";
 import { enqueueEmail } from "../lib/queue";
 import { getPlan, ensureStripePrice, type Plan } from "./plans";
@@ -482,10 +483,10 @@ async function handleAsaasWebhook(c: {
   // user_id válido em externalReference concede/cancela Pro à vontade.
   // Falha fechado: secret ausente/vazio nunca deve "casar" com header
   // ausente (os dois undefined comparariam iguais e liberariam geral).
-  if (
-    !c.env.ASAAS_WEBHOOK_SECRET ||
-    c.req.header("asaas-access-token") !== c.env.ASAAS_WEBHOOK_SECRET
-  ) {
+  // A comparação é em tempo constante: o header vem de quem chama a rota.
+  const secret = c.env.ASAAS_WEBHOOK_SECRET;
+  const presented = c.req.header("asaas-access-token") ?? "";
+  if (!secret || !timingSafeEqual(presented, secret)) {
     return c.json({ error: "invalid_webhook_token" }, 401);
   }
 

@@ -1,0 +1,126 @@
+name: Publish updates
+
+# Publica os instaladores de uma GitHub Release do app no canal de updates:
+# envia os binários ao R2 e atualiza o canal no KV (scripts/release.ts). É
+# disparado manualmente (Actions → Publish updates) ou pelo app, com um
+# `repository_dispatch` do tipo `app-release` e `client_payload.release_tag`.
+#
+# O canal vem de `client_payload.channel` / do input `channel`; sem ele, é
+# derivado da versão por `utils/release.py update-channel`.
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Tag da GitHub Release do app (por exemplo, v0.3.1)"
+        required: true
+        type: string
+      channel:
+        description: "Canal de updates (vazio = derivado da versão)"
+        required: false
+        default: ""
+        type: string
+  repository_dispatch:
+    types: [app-release]
+
+concurrency:
+  group: vectora-production-update-channel
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: "24"
+  PNPM_VERSION: "11.5.0"
+  APP_REPOSITORY: vectora-ltda/vectora
+
+jobs:
+  publish:
+    name: Publish (R2 + KV)
+    runs-on: ubuntu-24.04
+    # Um disparo manual de outra branch nunca publica em produção.
+    if: github.ref == 'refs/heads/master'
+    environment: Production
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: pnpm/action-setup@v6
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: ./.github/actions/setup-uv
+        with:
+          python-version: "3.13"
+          all-extras: "false"
+          working-directory: .
+
+      - name: Resolve release version and channel
+        id: release
+        shell: bash
+        env:
+          TAG: ${{ inputs.release_tag || github.event.client_payload.release_tag }}
+          REQUESTED_CHANNEL: ${{ inputs.channel || github.event.client_payload.channel }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Tag de release inválida: '$TAG' (esperado vX.Y.Z)" >&2
+            exit 1
+          fi
+          version="${TAG#v}"
+          channel="$REQUESTED_CHANNEL"
+          if [[ -z "$channel" ]]; then
+            channel="$(uv run python utils/release.py update-channel "$version")"
+          fi
+          if [[ ! "$channel" =~ ^[a-z][a-z0-9-]*$ ]]; then
+            echo "::error::Canal inválido: '$channel'" >&2
+            exit 1
+          fi
+          {
+            echo "tag=$TAG"
+            echo "version=$version"
+            echo "channel=$channel"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Download installers from the app release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.APP_RELEASE_TOKEN || github.token }}
+          TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          set -euo pipefail
+          mkdir dist-release
+          gh release download "$TAG" --repo "$APP_REPOSITORY" --dir dist-release
+          test -n "$(ls -A dist-release)" || { echo "::error::A release $TAG não tem assets." >&2; exit 1; }
+
+      - name: Verify release checksums
+        working-directory: dist-release
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! -f SHA256SUMS ]]; then
+            echo "::error::A release não traz SHA256SUMS; recusando publicar sem verificação." >&2
+            exit 1
+          fi
+          # Entradas de subpastas da release (ex.: a CLI do bot) não existem
+          # na pasta plana baixada e são ignoradas; todo o resto precisa bater.
+          sha256sum --ignore-missing --strict -c SHA256SUMS
+
+      - name: Install deps
+        run: pnpm install --frozen-lockfile
+
+      - name: Publish (R2 + KV)
+        # Sem CLOUDFLARE_API_TOKEN (KV via wrangler) ou sem as credenciais do
+        # R2 (upload S3) o script falha na autenticação: o job fica vermelho
+        # de propósito, nunca um no-op silencioso.
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          CHANNEL: ${{ steps.release.outputs.channel }}
+          VERSION: ${{ steps.release.outputs.version }}
+        run: pnpm run release -- --channel="$CHANNEL" --version="$VERSION" --dist="$GITHUB_WORKSPACE/dist-release"
