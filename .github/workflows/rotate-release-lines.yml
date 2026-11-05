@@ -19,7 +19,7 @@ on:
         type: string
 
 concurrency:
-  group: release-line-rotation-${{ github.repository }}-${{ github.event.release.tag_name }}
+  group: release-line-rotation-${{ github.repository }}-${{ github.event.release.tag_name || inputs.release_tag }}
   cancel-in-progress: false
 
 permissions:
@@ -59,7 +59,7 @@ jobs:
 
       - name: Create the next development branch and milestones
         if: steps.rotation.outputs.rotate == 'true'
-        uses: actions/github-script@v8
+        uses: actions/github-script@v9
         env:
           STABLE_BRANCH: ${{ steps.rotation.outputs.maintenance_branch }}
           MAINTENANCE_MILESTONE: ${{ steps.rotation.outputs.maintenance_milestone }}
