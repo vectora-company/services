@@ -39,6 +39,7 @@ import { registry } from "./registry/routes";
 import { runDiscovery } from "./registry/discovery";
 import { reconcilePendingPromotions } from "./issues/promotion";
 import { telemetry } from "./telemetry/routes";
+import { entitlements } from "./entitlements/routes";
 import { handleQueue } from "./queue-consumer";
 import type { Env } from "./gateway/types";
 import { OAuthResult } from "./oauth/oauth-result";
@@ -54,6 +55,7 @@ function isGatewayHost(hostname: string): boolean {
 const servicesApp = new Hono<{ Bindings: Env }>();
 servicesApp.route("/auth", auth);
 servicesApp.route("/admin", admin);
+servicesApp.route("/entitlements", entitlements);
 servicesApp.route("/profile", profile);
 servicesApp.route("/billing", billing);
 servicesApp.route("/license", license);

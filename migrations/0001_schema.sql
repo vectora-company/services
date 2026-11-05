@@ -479,6 +479,28 @@ CREATE TABLE IF NOT EXISTS github_webhook_deliveries (
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+-- Entitlements: direito versionado de uma conta (ou de uma organização) a um
+-- recurso, decidido no servidor. `organization_id` é uma referência lógica a
+-- organizations(id) validada no código; NULL é o escopo pessoal da conta.
+-- `revision` sobe a cada concessão e identifica a versão que uma sessão viu.
+CREATE TABLE IF NOT EXISTS entitlements (
+  id                      TEXT PRIMARY KEY,
+  account_id              TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  organization_id         TEXT,
+  feature                 TEXT NOT NULL CHECK (feature IN ('remote_relay', 'gha_bot')),
+  status                  TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'expired', 'revoked', 'suspended')),
+  valid_from              TEXT NOT NULL,
+  valid_until             TEXT NOT NULL,
+  revision                INTEGER NOT NULL DEFAULT 1 CHECK (revision >= 0),
+  max_concurrent_sessions INTEGER CHECK (max_concurrent_sessions IS NULL OR max_concurrent_sessions >= 1),
+  max_devices             INTEGER CHECK (max_devices IS NULL OR max_devices >= 1),
+  created_at              TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at              TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS entitlements_scope_idx
+  ON entitlements(account_id, COALESCE(organization_id, ''), feature);
+
 -- Seeds legados removidos da biblioteca pública. DELETE é idempotente e
 -- mantém a limpeza efetiva quando o schema é reaplicado em um banco existente.
 DELETE FROM skills_catalog

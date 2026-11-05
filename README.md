@@ -70,6 +70,7 @@ handler):
 - `/gdpr/*` — soft-delete + Cron Trigger diário que só enfileira 1 job
   `gdpr_delete_user` por usuário expirado (hard-delete de verdade acontece
   no consumer, `hardDeleteOneUser`).
+- `/entitlements/*` — `GET /:feature` devolve a decisão do servidor (liberado ou o motivo da negativa) e o entitlement da própria conta; `PUT /admin/:accountId/:feature` concede, suspende ou revoga (só administrador).
 - `/api-keys/*`, `/issues/*` — gestão de chaves e tickets de suporte.
 - `/memory-buckets/*` — catálogo + download de bancos RAG pré-indexados (Fase E
   segue fora de escopo — nenhum pacote real ainda). `POST /:id/reindex`
