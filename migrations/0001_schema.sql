@@ -479,6 +479,117 @@ CREATE TABLE IF NOT EXISTS github_webhook_deliveries (
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+-- Entitlements: direito versionado de uma conta (ou de uma organização) a um
+-- recurso, decidido no servidor. `organization_id` é uma referência lógica a
+-- organizations(id) validada no código; NULL é o escopo pessoal da conta.
+-- `revision` sobe a cada concessão e identifica a versão que uma sessão viu.
+CREATE TABLE IF NOT EXISTS entitlements (
+  id                      TEXT PRIMARY KEY,
+  account_id              TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  organization_id         TEXT,
+  feature                 TEXT NOT NULL CHECK (feature IN ('remote_relay', 'gha_bot')),
+  status                  TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'expired', 'revoked', 'suspended')),
+  valid_from              TEXT NOT NULL,
+  valid_until             TEXT NOT NULL,
+  revision                INTEGER NOT NULL DEFAULT 1 CHECK (revision >= 0),
+  max_concurrent_sessions INTEGER CHECK (max_concurrent_sessions IS NULL OR max_concurrent_sessions >= 1),
+  max_devices             INTEGER CHECK (max_devices IS NULL OR max_devices >= 1),
+  -- 'subscription': derivado da assinatura Pro; 'manual': concedido por administrador.
+  source                  TEXT NOT NULL DEFAULT 'manual' CHECK (source IN ('manual', 'subscription')),
+  created_at              TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at              TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS entitlements_scope_idx
+  ON entitlements(account_id, COALESCE(organization_id, ''), feature);
+
+-- Organização (tenant): conjunto de membros com papéis e limite de assentos.
+-- A propriedade é um membro com role = 'owner' (sempre exatamente um); não há
+-- coluna de dono para a transferência ser uma única atualização de papéis.
+CREATE TABLE IF NOT EXISTS organizations (
+  id         TEXT PRIMARY KEY,
+  name       TEXT NOT NULL CHECK (length(name) BETWEEN 2 AND 120),
+  seat_limit INTEGER NOT NULL DEFAULT 1 CHECK (seat_limit >= 1),
+  status     TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'suspended')),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS organization_members (
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  user_id         TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  role            TEXT NOT NULL CHECK (role IN ('owner', 'admin', 'member')),
+  status          TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'suspended')),
+  created_at      TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at      TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (organization_id, user_id)
+);
+
+CREATE INDEX IF NOT EXISTS organization_members_user_idx
+  ON organization_members(user_id);
+CREATE UNIQUE INDEX IF NOT EXISTS organization_members_one_owner_idx
+  ON organization_members(organization_id) WHERE role = 'owner';
+
+-- Um entitlement por organização e recurso, qualquer que seja a conta dona.
+CREATE UNIQUE INDEX IF NOT EXISTS entitlements_organization_idx
+  ON entitlements(organization_id, feature) WHERE organization_id IS NOT NULL;
+
+-- Convite para entrar numa organização: o token só existe no email; aqui fica o
+-- hash. Ocupa um assento enquanto está pendente e não expirado.
+CREATE TABLE IF NOT EXISTS organization_invites (
+  id              TEXT PRIMARY KEY,
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  email           TEXT NOT NULL,
+  role            TEXT NOT NULL CHECK (role IN ('admin', 'member')),
+  token_hash      TEXT NOT NULL UNIQUE,
+  invited_by      TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  status          TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'revoked')),
+  expires_at      TEXT NOT NULL,
+  created_at      TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at      TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS organization_invites_org_idx
+  ON organization_invites(organization_id, status);
+
+-- Trilha de auditoria: só acrescenta. Sem chave estrangeira de propósito, para
+-- o registro sobreviver à remoção de conta, organização ou membro.
+CREATE TABLE IF NOT EXISTS audit_events (
+  id              TEXT PRIMARY KEY,
+  occurred_at     TEXT NOT NULL DEFAULT (datetime('now')),
+  actor_id        TEXT,
+  action          TEXT NOT NULL,
+  account_id      TEXT,
+  organization_id TEXT,
+  feature         TEXT,
+  detail          TEXT
+);
+
+CREATE INDEX IF NOT EXISTS audit_events_org_idx
+  ON audit_events(organization_id, occurred_at) WHERE organization_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS audit_events_account_idx
+  ON audit_events(account_id, occurred_at) WHERE account_id IS NOT NULL;
+
+-- Sessão de uso de um recurso liberada por um entitlement. Perde a validade
+-- quando o entitlement, a participação ou a organização deixam de permitir.
+CREATE TABLE IF NOT EXISTS feature_sessions (
+  id                   TEXT PRIMARY KEY,
+  account_id           TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  organization_id      TEXT,
+  feature              TEXT NOT NULL,
+  entitlement_revision INTEGER NOT NULL,
+  token_hash           TEXT NOT NULL UNIQUE,
+  expires_at           TEXT NOT NULL,
+  revoked_at           TEXT,
+  revoked_reason       TEXT,
+  created_at           TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS feature_sessions_account_idx
+  ON feature_sessions(account_id, feature);
+CREATE INDEX IF NOT EXISTS feature_sessions_org_idx
+  ON feature_sessions(organization_id, feature) WHERE organization_id IS NOT NULL;
+
 -- Seeds legados removidos da biblioteca pública. DELETE é idempotente e
 -- mantém a limpeza efetiva quando o schema é reaplicado em um banco existente.
 DELETE FROM skills_catalog

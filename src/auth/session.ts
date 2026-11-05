@@ -11,7 +11,7 @@
 
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 dias
 
-function randomToken(): string {
+export function randomToken(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(32));
   return Array.from(bytes)
     .map((b) => b.toString(16).padStart(2, "0"))

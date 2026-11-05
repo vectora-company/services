@@ -39,6 +39,10 @@ import { registry } from "./registry/routes";
 import { runDiscovery } from "./registry/discovery";
 import { reconcilePendingPromotions } from "./issues/promotion";
 import { telemetry } from "./telemetry/routes";
+import { entitlements } from "./entitlements/routes";
+import { expireDueEntitlements } from "./entitlements/store";
+import { reconcileSubscriptionEntitlements } from "./entitlements/subscription";
+import { organizations } from "./organizations/routes";
 import { handleQueue } from "./queue-consumer";
 import type { Env } from "./gateway/types";
 import { OAuthResult } from "./oauth/oauth-result";
@@ -54,6 +58,8 @@ function isGatewayHost(hostname: string): boolean {
 const servicesApp = new Hono<{ Bindings: Env }>();
 servicesApp.route("/auth", auth);
 servicesApp.route("/admin", admin);
+servicesApp.route("/entitlements", entitlements);
+servicesApp.route("/organizations", organizations);
 servicesApp.route("/profile", profile);
 servicesApp.route("/billing", billing);
 servicesApp.route("/license", license);
@@ -108,6 +114,11 @@ export default {
   ): Promise<void> {
     ctx.waitUntil(enqueueExpiredUserDeletions(env).then(() => undefined));
     ctx.waitUntil(expireGiftSubscriptions(env.DB).then(() => undefined));
+    ctx.waitUntil(
+      reconcileSubscriptionEntitlements(env.DB)
+        .then(() => expireDueEntitlements(env.DB))
+        .then(() => undefined),
+    );
     ctx.waitUntil(runDiscovery(env));
     ctx.waitUntil(reconcilePendingIssueResponses(env));
     ctx.waitUntil(reconcilePendingPromotions(env));
