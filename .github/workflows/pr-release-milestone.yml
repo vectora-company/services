@@ -39,12 +39,10 @@ jobs:
           persist-credentials: false
       - name: Ensure release milestone matches base branch
         id: assign-milestone
-        if: github.event.pull_request != null
-        uses: actions/github-script@v8
+        uses: actions/github-script@v9
         with:
-          # O token dedicado continua preferido, mas o GITHUB_TOKEN com
-          # permissões explícitas evita que a atribuição dependa de um secret
-          # ausente em PRs comuns.
+          # GITHUB_TOKEN com permissões explícitas (issues: write): a atribuição
+          # da milestone não depende de nenhum secret adicional.
           github-token: ${{ github.token }}
           script: |
             const fs = require("fs");
@@ -145,7 +143,7 @@ jobs:
       # through the trusted GitHub API before running the validator.
       - name: Resolve current pull request head
         id: pull-request-head
-        uses: actions/github-script@v8
+        uses: actions/github-script@v9
         with:
           github-token: ${{ github.token }}
           script: |
