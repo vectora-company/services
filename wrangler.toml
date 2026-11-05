@@ -33,14 +33,15 @@ bindings = [
 
 # Migrations de Durable Object são um ledger append-only rastreado pelo
 # `tag` do lado do Cloudflare: uma tag deployada nunca pode ser removida ou
-# editada aqui, mesmo que o conteúdo pareça semanticamente estranho —
-# qualquer correção é uma migration nova (v3+), nunca uma edição retroativa.
-# Editar/remover uma tag já deployada quebra `wrangler deploy` com "Cannot
-# apply ... migration to class ... that is already depended on by existing
-# Durable Objects".
+# reescrita com outro significado — qualquer correção é uma migration nova
+# (v4+). O histórico precisa contar o que de fato aconteceu: a v1 criou a
+# classe com o nome original (RelaySession) e a v2 a renomeou para
+# GatewaySession. O `wrangler deploy` valida o histórico inteiro antes de
+# enviar e recusa uma rename de classe que nenhuma tag anterior criou;
+# tests/scripts/wrangler-migrations.test.ts roda essa mesma validação.
 [[migrations]]
 tag = "v1"
-new_sqlite_classes = ["GatewaySession"]
+new_sqlite_classes = ["RelaySession"]
 
 [[migrations]]
 tag = "v2"
