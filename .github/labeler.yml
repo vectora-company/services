@@ -2,20 +2,20 @@ ci:
   - changed-files:
       - any-glob-to-any-file:
           - ".github/**"
-backend:
+          - "utils/**"
+worker:
   - changed-files:
       - any-glob-to-any-file:
-          - "vectora/backend/**"
-          - "vectora/tests/**"
-frontend:
+          - "src/**"
+          - "wrangler*.toml"
+          - "worker-configuration.d.ts"
+tests:
   - changed-files:
       - any-glob-to-any-file:
-          - "vectora/frontend/**"
-services:
+          - "tests/**"
+          - "vitest*.mts"
+database:
   - changed-files:
       - any-glob-to-any-file:
-          - "services/**"
-company:
-  - changed-files:
-      - any-glob-to-any-file:
-          - "company/**"
+          - "migrations/**"
+          - "scripts/**"

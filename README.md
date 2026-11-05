@@ -145,16 +145,17 @@ ser criada.
   busca autenticada de `SKILL.md`; sem ele a descoberta de terceiros fica
   desabilitada e o catálogo ainda pode receber publicações via `POST /skills`).
 
-## Publicar um release
+## Publicar a distribuição de updates
 
-Depois de `scons release-<os>` gerar os instaladores em
-`vectora/frontend/dist-electron/`:
+Os instaladores são gerados pelo pipeline do app (repositório `vectora`). Com
+os artefatos numa pasta local:
 
 ```powershell
-pnpm run release -- --version=X.Y.Z
+pnpm run release -- --channel=latest --version=X.Y.Z --dist=<pasta dos instaladores>
 ```
 
-Sobe pra R2 e atualiza o canal `latest` no KV (`scripts/release.ts`).
+Sobe para o R2 e atualiza o canal no KV (`scripts/release.ts`). Para a linha de
+manutenção, use `--channel=maintenance`.
 
 ## Testes
 

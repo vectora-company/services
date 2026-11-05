@@ -42,13 +42,10 @@ jobs:
         with:
           python-version: "3.13"
           all-extras: "false"
-          working-directory: vectora
+          working-directory: .
       - name: Executa testes das utilidades de release
         run: >-
-          uv run --project vectora pytest -q
-          utils/test_rotate_release_lines.py
-          utils/test_prepare_release_line_config.py
-          utils/test_select_release_line.py
+          uv run pytest -q utils/test_release.py utils/test_checks.py
 
   commitlint:
     name: Verify PR title (Conventional Commits)
@@ -88,7 +85,7 @@ jobs:
 
               Este repositório segue [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) — o título do PR vira o commit de squash-merge e alimenta o versionamento e o changelog automáticos (release-please).
 
-              Exemplos válidos: \`feat: adiciona X\`, \`fix(frontend): corrige Y\`, \`docs: atualiza Z\`.
+              Exemplos válidos: \`feat: adiciona X\`, \`fix(updates): corrige Y\`, \`docs: atualiza Z\`.
 
               Ajuste o título do PR pra corrigir.`;
             const comments = await github.paginate(github.rest.issues.listComments, {
@@ -123,7 +120,7 @@ jobs:
         with:
           python-version: "3.13"
       - id: check
-        run: python utils/check_no_plan_pr_metadata.py
+        run: python utils/checks.py pr-metadata
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_BODY: ${{ github.event.pull_request.body }}
