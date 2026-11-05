@@ -117,6 +117,16 @@ jobs:
           python-version: "3.13"
           all-extras: "false"
           working-directory: .
+      - name: Ensure release label exists
+        if: steps.release-line.outputs.enabled == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh label create "autorelease: pending" \
+            --repo "$GITHUB_REPOSITORY" \
+            --color "0E8A16" \
+            --description "Release PR awaiting merge" \
+            --force
       - name: Check for merged release candidates
         id: release-candidates
         if: steps.release-line.outputs.enabled == 'true'
