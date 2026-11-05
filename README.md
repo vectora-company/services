@@ -71,6 +71,7 @@ handler):
   `gdpr_delete_user` por usuário expirado (hard-delete de verdade acontece
   no consumer, `hardDeleteOneUser`).
 - `/entitlements/*` — `GET /:feature` devolve a decisão do servidor (liberado ou o motivo da negativa) e o entitlement da própria conta; `PUT /admin/:accountId/:feature` concede, suspende ou revoga (só administrador).
+- `/organizations/*` — organizações com membros e papéis: `POST /` cria (quem cria é owner), `GET /` e `GET /:id` listam as suas, `/:id/members` lista, altera (`PATCH`) e remove (`DELETE`) membros conforme o papel, `POST /:id/transfer` passa a propriedade; `PUT /admin/:id` define assentos e suspensão e `PUT /admin/:id/entitlements/:feature` concede entitlement à organização (só administrador); `GET /:id/entitlements/:feature` devolve a decisão para membros.
 - `/api-keys/*`, `/issues/*` — gestão de chaves e tickets de suporte.
 - `/memory-buckets/*` — catálogo + download de bancos RAG pré-indexados (Fase E
   segue fora de escopo — nenhum pacote real ainda). `POST /:id/reindex`

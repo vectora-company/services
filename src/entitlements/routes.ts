@@ -13,7 +13,7 @@ import { decideEntitlement, grantEntitlement } from "./store";
 
 export const entitlements = new Hono<{ Bindings: Env }>();
 
-const GrantBody = z
+export const GrantBody = z
   .object({
     status: z.enum(["active", "expired", "revoked", "suspended"]).optional(),
     validFrom: TimestampSchema,

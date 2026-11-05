@@ -501,6 +501,37 @@ CREATE TABLE IF NOT EXISTS entitlements (
 CREATE UNIQUE INDEX IF NOT EXISTS entitlements_scope_idx
   ON entitlements(account_id, COALESCE(organization_id, ''), feature);
 
+-- Organização (tenant): conjunto de membros com papéis e limite de assentos.
+-- A propriedade é um membro com role = 'owner' (sempre exatamente um); não há
+-- coluna de dono para a transferência ser uma única atualização de papéis.
+CREATE TABLE IF NOT EXISTS organizations (
+  id         TEXT PRIMARY KEY,
+  name       TEXT NOT NULL CHECK (length(name) BETWEEN 2 AND 120),
+  seat_limit INTEGER NOT NULL DEFAULT 1 CHECK (seat_limit >= 1),
+  status     TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'suspended')),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS organization_members (
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  user_id         TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  role            TEXT NOT NULL CHECK (role IN ('owner', 'admin', 'member')),
+  status          TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'suspended')),
+  created_at      TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at      TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (organization_id, user_id)
+);
+
+CREATE INDEX IF NOT EXISTS organization_members_user_idx
+  ON organization_members(user_id);
+CREATE UNIQUE INDEX IF NOT EXISTS organization_members_one_owner_idx
+  ON organization_members(organization_id) WHERE role = 'owner';
+
+-- Um entitlement por organização e recurso, qualquer que seja a conta dona.
+CREATE UNIQUE INDEX IF NOT EXISTS entitlements_organization_idx
+  ON entitlements(organization_id, feature) WHERE organization_id IS NOT NULL;
+
 -- Seeds legados removidos da biblioteca pública. DELETE é idempotente e
 -- mantém a limpeza efetiva quando o schema é reaplicado em um banco existente.
 DELETE FROM skills_catalog

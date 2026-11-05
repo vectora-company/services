@@ -163,3 +163,39 @@ export async function decideEntitlement(
     entitlement,
   };
 }
+
+/** Entitlement de uma organização para um recurso, ou `null`. */
+export async function getOrganizationEntitlement(
+  db: D1Database,
+  organizationId: string,
+  feature: EntitlementFeature,
+): Promise<Entitlement | null> {
+  const row = await db
+    .prepare(
+      `SELECT account_id, organization_id, feature, status, valid_from,
+              valid_until, revision, max_concurrent_sessions, max_devices
+         FROM entitlements
+        WHERE organization_id = ? AND feature = ?`,
+    )
+    .bind(organizationId, feature)
+    .first<EntitlementRow>();
+  return row ? toEntitlement(row) : null;
+}
+
+/** Decisão do servidor para uma organização, com o registro que a sustenta. */
+export async function decideOrganizationEntitlement(
+  db: D1Database,
+  organizationId: string,
+  feature: EntitlementFeature,
+  now: Date,
+): Promise<EntitlementOutcome> {
+  const entitlement = await getOrganizationEntitlement(
+    db,
+    organizationId,
+    feature,
+  );
+  return {
+    decision: evaluateEntitlement(entitlement, feature, now),
+    entitlement,
+  };
+}
