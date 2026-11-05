@@ -108,5 +108,5 @@ Ainda não existe. O desenho está na issue guarda-chuva: conector de saída do 
 
 - Custo e retenção das tabelas, dos Durable Objects e das filas: não medido.
 - O gateway atual mantém um único socket de conector, correlaciona uma resposta HTTP inteira e guarda requisições offline por 10 minutos, o que não serve a decisões de aprovação humana remota.
-- Entitlements por conta existem em `entitlements` e já são consultáveis, mas `license` e `billing` ainda decidem pelo plano Pro binário da assinatura; a migração é uma fatia própria da issue de entitlements.
+- Entitlements por conta existem em `entitlements` e já são consultáveis, mas `license` e `billing` ainda decidem pelo plano Pro da assinatura, que gera os entitlements derivados.
 - Não há isolamento por organização: o modelo de dados é por conta.

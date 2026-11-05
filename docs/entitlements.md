@@ -59,3 +59,25 @@ responde `401 session_revoked` com o motivo.
 
 O `detail` guarda fatos pequenos (revisão, papéis antes e depois, motivo) e
 nunca tokens.
+
+## Compatibilidade com o plano Pro
+
+A assinatura continua sendo a fonte da cobrança. Cada conta com `tier = 'pro'`
+recebe entitlements derivados (`source = 'subscription'`) de `remote_relay` e
+`gha_bot`, seguindo as regras de `/license/validate`:
+
+| Assinatura                           | Entitlement derivado                       |
+| ------------------------------------ | ------------------------------------------ |
+| `active` ou `past_due`               | ativo, sem fim fixo (o status encerra)     |
+| `trialing` com `trial_ends_at`       | ativo até o fim do trial                   |
+| cancelada ou `expired` depois de Pro | `revoked` ou `expired`, sessões derrubadas |
+| `free` que nunca foi Pro             | nenhum                                     |
+
+- O alinhamento acontece na consulta (`GET /entitlements/:feature`, abertura e
+  conferência de sessão) e no cron diário, que também migra de uma vez todas as
+  assinaturas existentes. Pode rodar quantas vezes for preciso e só grava quando
+  algo mudou.
+- Entitlement concedido por administrador (`source = 'manual'`) nunca é
+  alterado pela assinatura; conceder por cima de um derivado passa o registro
+  para `manual`.
+- `license` e `billing` seguem decidindo pelo plano; nada nessas rotas mudou.

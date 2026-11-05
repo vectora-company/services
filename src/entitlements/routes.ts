@@ -28,6 +28,7 @@ import {
   getOrganizationEntitlement,
   grantEntitlement,
 } from "./store";
+import { syncSubscriptionEntitlements } from "./subscription";
 
 export const entitlements = new Hono<{ Bindings: Env }>();
 
@@ -52,6 +53,7 @@ entitlements.get("/:feature", async (c) => {
   const feature = EntitlementFeatureSchema.safeParse(c.req.param("feature"));
   if (!feature.success) return c.json({ error: "invalid_feature" }, 400);
 
+  await syncSubscriptionEntitlements(c.env.DB, userId);
   const { decision, entitlement } = await decideEntitlement(
     c.env.DB,
     userId,
@@ -126,6 +128,7 @@ entitlements.post("/:feature/sessions", async (c) => {
     }
   }
 
+  if (!organizationId) await syncSubscriptionEntitlements(c.env.DB, userId);
   const entitlement = organizationId
     ? await getOrganizationEntitlement(c.env.DB, organizationId, feature.data)
     : await getEntitlement(c.env.DB, userId, null, feature.data);
@@ -226,6 +229,9 @@ entitlements.post("/sessions/check", async (c) => {
     }
   }
 
+  if (!session.organizationId) {
+    await syncSubscriptionEntitlements(c.env.DB, session.accountId);
+  }
   const entitlement = session.organizationId
     ? await getOrganizationEntitlement(
         c.env.DB,

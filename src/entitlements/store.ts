@@ -30,6 +30,8 @@ export interface GrantInput {
   limits: Entitlement["limits"];
   /** Quem concedeu; fica na trilha de auditoria. */
   actorId?: string | null;
+  /** Origem do registro; a concessão por administrador é `manual`. */
+  source?: "manual" | "subscription";
 }
 
 function toEntitlement(row: EntitlementRow): Entitlement {
@@ -114,8 +116,8 @@ export async function grantEntitlement(
     .prepare(
       `INSERT INTO entitlements
          (id, account_id, organization_id, feature, status, valid_from,
-          valid_until, revision, max_concurrent_sessions, max_devices)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          valid_until, revision, max_concurrent_sessions, max_devices, source)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT (account_id, COALESCE(organization_id, ''), feature)
        DO UPDATE SET status = excluded.status,
                      valid_from = excluded.valid_from,
@@ -123,6 +125,7 @@ export async function grantEntitlement(
                      revision = excluded.revision,
                      max_concurrent_sessions = excluded.max_concurrent_sessions,
                      max_devices = excluded.max_devices,
+                     source = excluded.source,
                      updated_at = datetime('now')`,
     )
     .bind(
@@ -136,6 +139,7 @@ export async function grantEntitlement(
       revision,
       candidate.limits.maxConcurrentSessions ?? null,
       candidate.limits.maxDevices ?? null,
+      input.source ?? "manual",
     )
     .run();
 

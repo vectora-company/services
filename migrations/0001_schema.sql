@@ -494,6 +494,8 @@ CREATE TABLE IF NOT EXISTS entitlements (
   revision                INTEGER NOT NULL DEFAULT 1 CHECK (revision >= 0),
   max_concurrent_sessions INTEGER CHECK (max_concurrent_sessions IS NULL OR max_concurrent_sessions >= 1),
   max_devices             INTEGER CHECK (max_devices IS NULL OR max_devices >= 1),
+  -- 'subscription': derivado da assinatura Pro; 'manual': concedido por administrador.
+  source                  TEXT NOT NULL DEFAULT 'manual' CHECK (source IN ('manual', 'subscription')),
   created_at              TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at              TEXT NOT NULL DEFAULT (datetime('now'))
 );
