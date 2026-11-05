@@ -11,22 +11,18 @@ body:
   - type: input
     id: version
     attributes:
-      label: Vectora version
-      description: Output of `vectora --version`
-      placeholder: "1.0.0"
+      label: Version or commit
+      description: Release tag or commit where you saw the problem
+      placeholder: "v0.3.0"
     validations:
       required: true
 
-  - type: dropdown
-    id: os
+  - type: input
+    id: route
     attributes:
-      label: Operating system
-      options:
-        - Ubuntu 22.04+
-        - Debian 12+
-        - macOS (Docker Desktop)
-        - Other Linux
-        - Other
+      label: Route or module
+      description: The Worker route or module involved (for example `POST /license/validate`)
+      placeholder: "POST /license/validate"
     validations:
       required: true
 
@@ -44,10 +40,8 @@ body:
     attributes:
       label: Steps to reproduce
       placeholder: |
-        1. Run `vectora setup`
-        2. Open chat
-        3. Type "..."
-        4. See error
+        1. Send `POST /...` with body `{...}` (no real secrets)
+        2. See the response and status code
     validations:
       required: true
 

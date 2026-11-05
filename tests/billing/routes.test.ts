@@ -128,7 +128,27 @@ describe("POST /billing/webhooks", () => {
     );
     expect(wrongToken.status).toBe(401);
 
-    // Nenhuma das duas tentativas forjadas alterou a assinatura.
+    // Bordas do segredo "test-asaas-webhook-secret": mesmo tamanho com um
+    // caractere trocado, prefixo, sufixo extra e header vazio.
+    for (const forged of [
+      "test-asaas-webhook-secreT",
+      "test-asaas-webhook",
+      "test-asaas-webhook-secret-extra",
+      "",
+    ]) {
+      const attempt = await billing.request(
+        "/webhooks?provider=asaas",
+        {
+          method: "POST",
+          headers: { "asaas-access-token": forged },
+          body: JSON.stringify(payload),
+        },
+        env,
+      );
+      expect(attempt.status, `token forjado: "${forged}"`).toBe(401);
+    }
+
+    // Nenhuma das tentativas forjadas alterou a assinatura.
     const subBefore = await env.DB.prepare(
       "SELECT tier FROM subscriptions WHERE user_id = ?",
     )

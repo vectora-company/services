@@ -1,77 +1,36 @@
-name: Edge (company + services + docs)
+name: Services
 
-# Pipeline separado do app Vectora (.github/workflows/vectora.yml, que agora
-# só dispara em mudanças de vectora/**) — cobre a borda web/edge do monorepo:
-# company (site + dashboard, Vercel), docs (Hugo, Vercel) e services (Worker
-# Cloudflare único: gateway + updates). Ciclo de vida próprio, não roda junto
-# do app. A validação (company/services/docs) roda em todo PR, qualquer que
-# seja a base. O job `deploy` publica em produção automaticamente em todo push em
-# master que toque um desses caminhos — espelha exatamente o que
-# `scons prod` faz localmente (SConstruct::_action_prod), sem gate manual:
-# aprovar/mesclar o PR já publica.
+# Valida o Worker em todo PR e publica em produção a cada push em master:
+# schema e migrations do D1 primeiro, depois o Worker (o código novo pode
+# assumir o schema novo). Quando o commit que chega ao master é o de release
+# (`chore(master): release X`), o job final cria a tag e a GitHub Release
+# depois do deploy bem-sucedido; essa tag reinicia o ciclo do
+# release-please.yml e dispara a rotação das linhas de release.
+#
+# O deploy é pulado, sem falhar, quando CLOUDFLARE_API_TOKEN não está
+# configurado, exceto num commit de release, que exige o deploy de verdade.
 
 on:
   push:
     branches: [master, "release/**"]
-    paths:
-      - "company/**"
-      - "services/**"
-      - "docs/**"
-      - ".github/workflows/edge.yml"
   pull_request:
     branches: ["**"]
-    paths:
-      - "company/**"
-      - "services/**"
-      - "docs/**"
-      - ".github/workflows/edge.yml"
   workflow_dispatch:
 
 concurrency:
-  group: edge-${{ github.ref }}
-  cancel-in-progress: true
+  group: services-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
 env:
-  # Vercel production no longer accepts Node 26; keep CI and deploy on the
-  # supported LTS runtime used by the company project.
   NODE_VERSION: "24"
   PNPM_VERSION: "11.5.0"
 
 jobs:
-  # ── Company (site + dashboard) ──────────────────────────────────────────
-  company:
-    name: Company (lint + types + tests)
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v6
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-      - uses: pnpm/action-setup@v6
-        with:
-          version: ${{ env.PNPM_VERSION }}
-
-      - name: Install deps
-        working-directory: company
-        run: pnpm install --frozen-lockfile
-      - name: Lint (oxlint)
-        working-directory: company
-        run: pnpm run lint
-      - name: Type check (paraglide + routes + tsc)
-        working-directory: company
-        run: pnpm run typecheck
-      - name: Unit tests (vitest)
-        working-directory: company
-        run: pnpm run test
-
-  # ── Services (Worker Cloudflare único: gateway + updates) ───────────────
-  services:
-    name: Services (types + tests)
+  verify:
+    name: Verify (types + tests)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -84,75 +43,29 @@ jobs:
         with:
           version: ${{ env.PNPM_VERSION }}
       - name: Install deps
-        working-directory: services
         run: pnpm install --frozen-lockfile
       - name: Type check
-        working-directory: services
         run: pnpm run typecheck
       - name: Unit tests (vitest)
-        working-directory: services
         run: pnpm run test
 
-  # ── Docs (Hugo) ───────────────────────────────────────────────────────────
-  docs:
-    name: Docs (Hugo build)
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v5
-        with:
-          go-version: "1.26"
-      # Mesma versão pinada em docs/vercel.json — build de verificação aqui
-      # precisa refletir o que o Vercel realmente compila em produção.
-      - uses: peaceiris/actions-hugo@v3
-        with:
-          hugo-version: "0.163.3"
-          extended: true
-      - name: Build (verifica que o site compila)
-        working-directory: docs
-        run: hugo --gc --minify
-
-  # ── Deploy de produção ───────────────────────────────────────────────────
-  # Espelha SConstruct::_action_prod: docs + company (Vercel) e services
-  # (D1 migrations + Worker) — nessa ordem, migrations sempre antes do
-  # deploy do Worker (código novo pode assumir schema novo). Cada passo é
-  # pulado (não falha) se o secret correspondente não estiver configurado —
-  # mesma política já documentada em .env.gha.example.
   deploy:
-    name: Deploy produção (Vercel + Cloudflare)
+    name: Deploy produção (D1 + Worker)
+    needs: verify
     runs-on: ubuntu-24.04
-    needs: [company, services, docs]
-    # !cancelled(): sem uma função de status aqui, o GitHub Actions pula o
-    # job INTEIRO se qualquer um dos `needs` falhar — os always() dos passos
-    # abaixo nunca chegariam a rodar (achado do CodeRabbit, PR #22). Só
-    # cancelamento explícito do workflow deve impedir o deploy de tentar.
-    #
-    # event_name aceita 'push' (automático, todo merge em master) E
-    # 'workflow_dispatch' (retry manual pela aba Actions — ex.: publicação
-    # anterior falhou por causa externa ao código, tipo bloqueio de
-    # verificação de autor de commit da Vercel, e o usuário quer re-tentar
-    # sem precisar de um push novo). github.ref continua travado em master
-    # nos dois casos — workflow_dispatch permite escolher a branch na UI,
-    # e sem essa checagem um disparo manual de outra branch publicaria em
-    # produção por engano.
+    # workflow_dispatch permite repetir a publicação pela aba Actions; o
+    # github.ref fica travado em master para um disparo manual de outra
+    # branch nunca publicar em produção.
     if: >-
-      !cancelled() &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
       github.ref == 'refs/heads/master'
-    # Secrets de produção vivem só no Environment "Production" (não em
-    # repo-level Secrets) — sem declarar `environment:` aqui, o job não
-    # enxerga nenhum deles (ficam vazios em silêncio, sem erro). Um único
-    # environment pra tudo: nada de docs-production/services-production
-    # separados, é a mesma "borda" (docs+company+services) publicando
-    # junto, como scons prod já faz localmente.
+    # Os secrets de produção vivem só no Environment "Production"; sem
+    # `environment:` o job os enxerga vazios, sem erro.
     environment: Production
     concurrency:
       group: vectora-production-d1-schema
       cancel-in-progress: false
     env:
-      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-      VERCEL_PROJECT_ID_DOCS: ${{ secrets.VERCEL_PROJECT_ID_DOCS }}
-      VERCEL_PROJECT_ID_COMPANY: ${{ secrets.VERCEL_PROJECT_ID_COMPANY }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
     steps:
       - uses: actions/checkout@v7
@@ -168,82 +81,41 @@ jobs:
       - name: Detect deployment credentials
         id: credentials
         shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
-          echo "has_vercel_token=${{ secrets.VERCEL_TOKEN != '' }}" >> "$GITHUB_OUTPUT"
-          echo "has_cloudflare_token=${{ secrets.CLOUDFLARE_API_TOKEN != '' }}" >> "$GITHUB_OUTPUT"
-
-      - name: Install company deploy tooling
-        if: steps.credentials.outputs.has_vercel_token == 'true'
-        working-directory: company
-        run: pnpm install --frozen-lockfile --ignore-scripts
-
-      # `always() &&` + `needs.<job>.result == 'success'` em todos os passos
-      # daqui pra baixo: cada deploy (docs/company/services) é independente
-      # dos outros (a falha de UM não deve impedir os outros de tentar —
-      # ex. docs quebrando por um problema do Hugo Modules no Vercel não
-      # deveria travar o deploy de services/), MAS só roda se a validação
-      # do PRÓPRIO projeto passou de verdade — `always()` sozinho (sem o
-      # `needs.*.result`) rodaria o deploy mesmo com lint/tests/build
-      # falhando (achado do CodeRabbit, PR #22).
-      - name: Deploy docs (Vercel)
+          if [ -n "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "has_cloudflare_token=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_cloudflare_token=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::CLOUDFLARE_API_TOKEN ausente; deploy pulado."
+          fi
+      - name: Require credentials for a release commit
         if: >-
-          always() && needs.docs.result == 'success' &&
-          steps.credentials.outputs.has_vercel_token == 'true' &&
-          env.VERCEL_PROJECT_ID_DOCS != ''
-        working-directory: docs
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          VERCEL_PROJECT_ID: ${{ env.VERCEL_PROJECT_ID_DOCS }}
-        run: pnpm dlx vercel --prod --yes --token="$VERCEL_TOKEN"
+          steps.credentials.outputs.has_cloudflare_token != 'true' &&
+          contains(github.event.head_commit.message, 'chore(master): release ')
+        run: |
+          echo "::error::Um commit de release exige o deploy; configure CLOUDFLARE_API_TOKEN." >&2
+          exit 1
 
-      - name: Deploy company (Vercel)
-        if: >-
-          always() && needs.company.result == 'success' &&
-          steps.credentials.outputs.has_vercel_token == 'true' &&
-          env.VERCEL_PROJECT_ID_COMPANY != ''
-        working-directory: company
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          VERCEL_PROJECT_ID: ${{ env.VERCEL_PROJECT_ID_COMPANY }}
-        run: pnpm exec vercel --prod --yes --token="$VERCEL_TOKEN"
-
-      # id em cada passo de services/: terceiro achado do CodeRabbit (PR #22)
-      # — needs.services.result só garante que a VALIDAÇÃO (job `services`,
-      # outro runner) passou; não impede que "Install deps" FALHE aqui
-      # dentro do próprio job `deploy` (ex. flake de rede) e ainda assim
-      # `always()` deixe migrations/deploy rodarem sem node_modules.
-      # steps.<id>.outcome encadeia a dependência real dentro do job.
-      - name: Install deps (services)
-        id: services_install
-        if: >-
-          always() && needs.services.result == 'success' &&
-          steps.credentials.outputs.has_cloudflare_token == 'true'
-        working-directory: services
+      - name: Install deps
+        if: steps.credentials.outputs.has_cloudflare_token == 'true'
         run: pnpm install --frozen-lockfile
 
       # O schema base também contém seeds. Em bancos antigos, CREATE TABLE IF
       # NOT EXISTS preserva a tabela existente sem adicionar colunas novas;
       # atualize as colunas do catálogo antes do seed para que a reaplicação
       # idempotente não falhe antes do passo de upgrade completo.
-      - name: Atualiza catálogo antes do schema base (services)
-        id: services_schema_catalog_preflight
-        if: >-
-          always() && steps.services_install.outcome == 'success' &&
-          steps.credentials.outputs.has_cloudflare_token == 'true'
-        working-directory: services
+      - name: Atualiza catálogo antes do schema base
+        if: steps.credentials.outputs.has_cloudflare_token == 'true'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         shell: bash
         run: bash scripts/d1_catalog_preflight.sh
 
       # A base idempotente precisa existir antes das migrations rastreadas.
-      - name: Aplica schema base D1 (services)
-        id: services_schema
-        if: >-
-          always() && steps.services_install.outcome == 'success' &&
-          steps.services_schema_catalog_preflight.outcome == 'success' &&
-          steps.credentials.outputs.has_cloudflare_token == 'true'
-        working-directory: services
+      - name: Aplica schema base D1
+        if: steps.credentials.outputs.has_cloudflare_token == 'true'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
@@ -261,12 +133,8 @@ jobs:
       # O schema base é deliberadamente um único arquivo idempotente e não é
       # reaplicado pelo rastreador de migrations. Faça aqui o upgrade aditivo
       # para bancos criados antes de self_hosted_enabled existir.
-      - name: Aplica migrations D1 (services)
-        id: services_migrations
-        if: >-
-          always() && steps.services_schema.outcome == 'success' &&
-          steps.credentials.outputs.has_cloudflare_token == 'true'
-        working-directory: services
+      - name: Aplica migrations D1
+        if: steps.credentials.outputs.has_cloudflare_token == 'true'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
@@ -291,12 +159,8 @@ jobs:
       # chega em produção, e a primeira migration numerada que depender dela
       # falha com "no such table". Reaplicar é seguro (só `CREATE TABLE/INDEX
       # IF NOT EXISTS`).
-      - name: Atualiza colunas legadas D1 (services)
-        id: services_schema_upgrade
-        if: >-
-          always() && steps.services_migrations.outcome == 'success' &&
-          steps.credentials.outputs.has_cloudflare_token == 'true'
-        working-directory: services
+      - name: Atualiza colunas legadas D1
+        if: steps.credentials.outputs.has_cloudflare_token == 'true'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         shell: bash
@@ -397,19 +261,70 @@ jobs:
           done
 
       - name: Deploy services (Worker Cloudflare)
-        if: >-
-          always() && steps.services_schema_upgrade.outcome == 'success' &&
-          steps.credentials.outputs.has_cloudflare_token == 'true'
-        working-directory: services
+        if: steps.credentials.outputs.has_cloudflare_token == 'true'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: pnpm exec wrangler deploy
 
-      - name: Resumo
-        if: always()
+  tag-release:
+    name: Tag and publish release
+    needs: deploy
+    if: >-
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/master' &&
+      contains(github.event.head_commit.message, 'chore(master): release ')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          # As credenciais permanecem no remote para o `git push` da tag
+          # autenticar com contents: write.
+          token: ${{ github.token }}
+          persist-credentials: true
+      - name: Read released version
+        id: version
+        shell: bash
         run: |
-          echo "## Deploy de produção" >> "$GITHUB_STEP_SUMMARY"
-          echo "- docs.vectora.company + vectora.company (Vercel)" >> "$GITHUB_STEP_SUMMARY"
-          echo "- services (Cloudflare Worker)" >> "$GITHUB_STEP_SUMMARY"
-          echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "Passos sem secret configurado foram pulados — ver .env.gha.example." >> "$GITHUB_STEP_SUMMARY"
+          set -euo pipefail
+          version="$(node -p "require('./package.json').version")"
+          test -n "$version"
+          echo "value=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+      - name: Create tag after successful deploy
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+          VERSION: ${{ steps.version.outputs.value }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git rev-parse "$TAG" >/dev/null 2>&1; then
+            test "$(git rev-list -n1 "$TAG")" = "$GITHUB_SHA"
+          else
+            git tag -a "$TAG" "$GITHUB_SHA" -m "Vectora Services $VERSION"
+            git push origin "$TAG"
+          fi
+      - name: Create GitHub Release and rotate release lines
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+          VERSION: ${{ steps.version.outputs.value }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$TAG" \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" \
+              --title "Vectora Services $VERSION" \
+              --generate-notes
+          fi
+          gh workflow run rotate-release-lines.yml \
+            --repo "$GITHUB_REPOSITORY" --ref master \
+            --field "release_tag=$TAG" --field "target_branch=master"

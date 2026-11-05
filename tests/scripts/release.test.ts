@@ -69,26 +69,12 @@ describe("parseArgs", () => {
   });
 });
 
-describe("configuração do updater por linha de release", () => {
-  it("mantém latest.yml no canal de manutenção", () => {
-    const configPath = join(
-      __dirname,
-      "..",
-      "..",
-      "..",
-      "vectora",
-      "frontend",
-      "electron",
-      "electron-builder.yml",
-    );
-    const config = parseYaml(readFileSync(configPath, "utf8")) as {
-      publish: Array<{ url: string; channel: string }>;
-    };
-    expect(config.publish[0]?.url).toContain(
-      "/updates/${env.VECTORA_UPDATE_CHANNEL}/${os}/${arch}",
-    );
-    expect(config.publish[0]?.channel).toBe("latest");
-
+describe("contrato do updater com o app desktop", () => {
+  // O electron-builder do app publica em
+  // /updates/${env.VECTORA_UPDATE_CHANNEL}/${os}/${arch} com channel "latest";
+  // o lado do app é testado no repositório do Vectora. Aqui fica o lado do
+  // Worker: a rota que serve esse manifesto por canal/os/arch.
+  it("serve latest.yml por canal, os e arch", () => {
     const workerPath = join(
       __dirname,
       "..",
