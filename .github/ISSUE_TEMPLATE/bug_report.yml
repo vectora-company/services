@@ -13,7 +13,7 @@ body:
     attributes:
       label: Version or commit
       description: Release tag or commit where you saw the problem
-      placeholder: "v0.3.0"
+      placeholder: "v0.1.0"
     validations:
       required: true
 

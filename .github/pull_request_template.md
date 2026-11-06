@@ -4,10 +4,10 @@ Descreva o comportamento alterado e o motivo da mudança nesta PR.
 
 Escolha uma base e uma milestone antes de solicitar revisão:
 
-- `release/0.3` + milestone `0.3`: desenvolvimento da próxima minor.
-- `master` + milestone `0.2.x`: manutenção da série `0.2`.
+- `release/0.2` + milestone `0.2`: desenvolvimento da próxima minor.
+- `master` + milestone `0.1.x`: manutenção da série `0.1`.
 
-O CI exige exatamente uma milestone compatível com a base. PRs de sincronização entre `master` e `release/0.3` devem explicar a referência de origem e usar a milestone correspondente à branch de destino.
+O CI exige exatamente uma milestone compatível com a base. PRs de sincronização entre `master` e `release/0.2` devem explicar a referência de origem e usar a milestone correspondente à branch de destino.
 
 ## Checklist
 
