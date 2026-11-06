@@ -34,8 +34,8 @@ changelog.
 ## Linhas de release
 
 As linhas ativas estão em `.github/release-lines.json`: `master` é a linha de
-manutenção (milestone `0.3.x`) e `release/0.4` é a linha de desenvolvimento
-(milestone `0.4`). Escolha a milestone antes da aprovação: o workflow
+manutenção (milestone `0.1.x`) e `release/0.2` é a linha de desenvolvimento
+(milestone `0.2`). Escolha a milestone antes da aprovação: o workflow
 `PR Release Milestone` verifica a combinação entre base, milestone e tipo de
 mudança e bloqueia as incompatíveis.
 
