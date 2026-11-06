@@ -27,3 +27,7 @@ __pycache__/
 .DS_Store
 Thumbs.db
 .claude/
+
+# SCons: logs de cada alvo e banco de assinaturas
+.scons-logs/
+.sconsign.dblite
