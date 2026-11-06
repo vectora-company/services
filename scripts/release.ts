@@ -66,19 +66,69 @@ const CONTENT_TYPES: Record<string, string> = {
 // Manifests (`latest.yml`, `latest-mac.yml`, `latest-linux.yml`) não seguem
 // esse padrão — tratados à parte via MANIFEST_OS abaixo.
 export const INSTALLER_RE =
-  /^Vectora-(?<version>[^-]+)-(?<os>win|mac|linux)-(?<arch>x64|x86_64|amd64|arm64|universal)\.(?<ext>pkg\.tar\.zst|tar\.gz|flatpak|AppImage|exe|msi|dmg|zip|deb|rpm|snap)$/;
+  /^Vectora-(?<version>[^-]+)-(?<os>win|mac|linux)-(?<arch>x64|x86_64|amd64|aarch64|arm64|universal)\.(?<ext>pkg\.tar\.zst|pacman|tar\.gz|flatpak|AppImage|exe|msi|dmg|zip|deb|rpm|snap)$/;
 
 /** Blockmaps are required for electron-updater differential downloads. */
 export const BLOCKMAP_RE =
-  /^Vectora-(?<version>[^-]+)-(?<os>win|mac|linux)-(?<arch>x64|x86_64|amd64|arm64|universal)\.(?<ext>pkg\.tar\.zst|tar\.gz|flatpak|AppImage|exe|msi|dmg|zip|deb|rpm|snap)\.blockmap$/;
+  /^Vectora-(?<version>[^-]+)-(?<os>win|mac|linux)-(?<arch>x64|x86_64|amd64|aarch64|arm64|universal)\.(?<ext>pkg\.tar\.zst|pacman|tar\.gz|flatpak|AppImage|exe|msi|dmg|zip|deb|rpm|snap)\.blockmap$/;
 
 /** Electron-builder uses several spellings for the x64 Linux architecture. */
 export function normalizeInstallerArch(
   arch: string,
 ): "x64" | "arm64" | "universal" {
   if (arch === "x86_64" || arch === "amd64") return "x64";
+  if (arch === "aarch64") return "arm64";
   if (arch === "x64" || arch === "arm64" || arch === "universal") return arch;
   throw new Error(`Arquitetura de instalador não suportada: ${arch}`);
+}
+
+/** O pacote do Arch sai do electron-builder como `.pacman`, mas é `.pkg.tar.zst`. */
+function canonicalExtension(ext: string): string {
+  return ext === "pacman" ? "pkg.tar.zst" : ext;
+}
+
+/**
+ * Nome público de um artefato: `Vectora-<versão>-<os>-<arch>.<ext>` com a
+ * arquitetura `x64`/`arm64`, que é o que `GET /download/:canal/<os>-<arch>.<ext>`
+ * e o site procuram. O electron-builder escreve a arquitetura de cada formato
+ * à sua maneira (`amd64` no deb, `x86_64` no rpm e no AppImage, `aarch64` no
+ * rpm de arm64). Blockmaps e assinaturas acompanham o nome do instalador.
+ * Devolve `null` para o que não é instalador.
+ */
+export function canonicalAssetName(filename: string): string | null {
+  const suffix =
+    [".blockmap", ".asc"].find((end) => filename.endsWith(end)) ?? "";
+  const base = suffix ? filename.slice(0, -suffix.length) : filename;
+  const match = INSTALLER_RE.exec(base);
+  if (!match?.groups) return null;
+  const { version, os, arch, ext } = match.groups;
+  return `Vectora-${version}-${os}-${normalizeInstallerArch(arch)}.${canonicalExtension(ext)}${suffix}`;
+}
+
+/**
+ * Mapeia cada artefato da versão publicada para o nome público. Falha se dois
+ * arquivos distintos resultarem no mesmo nome, para um não sobrescrever o outro
+ * no R2.
+ */
+export function canonicalAssetNames(
+  files: string[],
+  version: string,
+): Map<string, string> {
+  const names = new Map<string, string>();
+  const owners = new Map<string, string>();
+  for (const file of files) {
+    const canonical = canonicalAssetName(file);
+    if (!canonical || !canonical.startsWith(`Vectora-${version}-`)) continue;
+    const owner = owners.get(canonical);
+    if (owner && owner !== file) {
+      throw new Error(
+        `Os arquivos ${owner} e ${file} resultam no mesmo nome público (${canonical}).`,
+      );
+    }
+    owners.set(canonical, file);
+    names.set(file, canonical);
+  }
+  return names;
 }
 
 /** Maps integrity artifacts to a versioned R2 location without treating them as installers. */
@@ -101,11 +151,14 @@ export function releaseSupportAsset(
   }
   if (!filename.endsWith(".asc")) return null;
   const match = INSTALLER_RE.exec(filename.slice(0, -4));
-  if (!match?.groups || match.groups.version !== version) return null;
+  const canonical = canonicalAssetName(filename);
+  if (!match?.groups || !canonical || match.groups.version !== version) {
+    return null;
+  }
   const { os, arch: rawArch } = match.groups;
   const arch = normalizeInstallerArch(rawArch);
   return {
-    key: `${channel}/${os}/${arch}/${version}/${filename}`,
+    key: `${channel}/${os}/${arch}/${version}/${canonical}`,
     contentType: CONTENT_TYPES.asc,
   };
 }
@@ -139,7 +192,7 @@ export function validateReleaseFormats(files: string[], version: string): void {
     }
     const key = `${match.groups.os}/${arch}`;
     const formats = available.get(key) ?? new Set<string>();
-    formats.add(match.groups.ext);
+    formats.add(canonicalExtension(match.groups.ext));
     available.set(key, formats);
   }
 
@@ -646,10 +699,10 @@ export function indexInstallersByOsArch(
   for (const [key, entry] of installersByOsArch) {
     const os = key.split("/", 1)[0] ?? "";
     const availableFiles = entry.availableFiles ?? [entry.filename];
-    const filename = selectManifestInstaller(os, availableFiles);
+    const original = selectManifestInstaller(os, availableFiles);
     installersByOsArch.set(key, {
-      filename,
-      path: join(dist, filename),
+      filename: canonicalAssetName(original) ?? original,
+      path: join(dist, original),
       availableFiles,
     });
   }
@@ -690,6 +743,7 @@ async function main(): Promise<void> {
 
   const installersByOsArch = indexInstallersByOsArch(files, dist, version);
   validateReleaseFormats(files, version);
+  const publicNames = canonicalAssetNames(files, version);
 
   const uploadedKeys: string[] = [];
   for (const file of files) {
@@ -725,7 +779,7 @@ async function main(): Promise<void> {
       const { version: blockmapVersion, os, arch: rawArch } = blockmap.groups;
       if (blockmapVersion !== version) continue;
       const arch = normalizeInstallerArch(rawArch);
-      const key = `${channel}/${os}/${arch}/${version}/${file}`;
+      const key = `${channel}/${os}/${arch}/${version}/${publicNames.get(file) ?? file}`;
       await uploadFile(bucket, key, join(dist, file), CONTENT_TYPES.blockmap);
       uploadedKeys.push(key);
       continue;
@@ -753,9 +807,10 @@ async function main(): Promise<void> {
     // uma key própria; nenhum .exe, .msi, .dmg, AppImage, .deb ou .rpm é
     // descartado por haver outro formato para a mesma arch.
     if (installerVersion !== version) continue;
-    const key = `${channel}/${os}/${arch}/${version}/${file}`;
+    const publicName = publicNames.get(file) ?? file;
+    const key = `${channel}/${os}/${arch}/${version}/${publicName}`;
     const contentType =
-      CONTENT_TYPES[extOf(file)] ?? "application/octet-stream";
+      CONTENT_TYPES[extOf(publicName)] ?? "application/octet-stream";
     await uploadFile(bucket, key, join(dist, file), contentType);
     uploadedKeys.push(key);
   }
