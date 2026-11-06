@@ -23,10 +23,16 @@ import {
   BLOCKMAP_RE,
   readReleaseNotes,
   releaseSupportAsset,
+  canonicalAssetName,
+  canonicalAssetNames,
   REQUIRED_RELEASE_FORMATS,
   validateReleaseFormats,
   verifyR2Publication,
 } from "../../scripts/release";
+import {
+  installerFilename,
+  parseDownloadTarget,
+} from "../../src/updates/worker";
 
 describe("parseArgs", () => {
   it("channel default é 'latest'", () => {
@@ -250,6 +256,141 @@ describe("INSTALLER_RE", () => {
         INSTALLER_RE.exec(`Vectora-1.0.0-${os}-x64.${extension}`)?.groups?.ext,
       ).toBe(extension);
     }
+  });
+});
+
+/** Nomes que o electron-builder gerou para a release 0.3.0, por plataforma. */
+const ELECTRON_BUILDER_0_3_0 = [
+  "Vectora-0.3.0-win-x64.exe",
+  "Vectora-0.3.0-win-x64.msi",
+  "Vectora-0.3.0-win-arm64.exe",
+  "Vectora-0.3.0-win-arm64.msi",
+  "Vectora-0.3.0-mac-arm64.dmg",
+  "Vectora-0.3.0-mac-arm64.zip",
+  "Vectora-0.3.0-linux-amd64.deb",
+  "Vectora-0.3.0-linux-amd64.snap",
+  "Vectora-0.3.0-linux-x64.pacman",
+  "Vectora-0.3.0-linux-x64.tar.gz",
+  "Vectora-0.3.0-linux-x86_64.AppImage",
+  "Vectora-0.3.0-linux-x86_64.flatpak",
+  "Vectora-0.3.0-linux-x86_64.rpm",
+  "Vectora-0.3.0-linux-aarch64.flatpak",
+  "Vectora-0.3.0-linux-aarch64.pacman",
+  "Vectora-0.3.0-linux-aarch64.rpm",
+  "Vectora-0.3.0-linux-arm64.AppImage",
+  "Vectora-0.3.0-linux-arm64.deb",
+  "Vectora-0.3.0-linux-arm64.snap",
+  "Vectora-0.3.0-linux-arm64.tar.gz",
+];
+
+describe("nomes canônicos dos artefatos publicados", () => {
+  it("normaliza aarch64 para arm64", () => {
+    expect(normalizeInstallerArch("aarch64")).toBe("arm64");
+  });
+
+  it("converte o nome de cada formato do electron-builder para o nome público", () => {
+    expect(canonicalAssetName("Vectora-0.3.0-linux-amd64.deb")).toBe(
+      "Vectora-0.3.0-linux-x64.deb",
+    );
+    expect(canonicalAssetName("Vectora-0.3.0-linux-x86_64.rpm")).toBe(
+      "Vectora-0.3.0-linux-x64.rpm",
+    );
+    expect(canonicalAssetName("Vectora-0.3.0-linux-aarch64.rpm")).toBe(
+      "Vectora-0.3.0-linux-arm64.rpm",
+    );
+    expect(canonicalAssetName("Vectora-0.3.0-linux-x64.pacman")).toBe(
+      "Vectora-0.3.0-linux-x64.pkg.tar.zst",
+    );
+    expect(canonicalAssetName("Vectora-0.3.0-linux-aarch64.pacman")).toBe(
+      "Vectora-0.3.0-linux-arm64.pkg.tar.zst",
+    );
+    expect(canonicalAssetName("Vectora-0.3.0-win-arm64.exe")).toBe(
+      "Vectora-0.3.0-win-arm64.exe",
+    );
+  });
+
+  it("mantém blockmaps e assinaturas ao lado do instalador canônico", () => {
+    expect(
+      canonicalAssetName("Vectora-0.3.0-linux-x86_64.AppImage.blockmap"),
+    ).toBe("Vectora-0.3.0-linux-x64.AppImage.blockmap");
+    expect(canonicalAssetName("Vectora-0.3.0-linux-aarch64.rpm.asc")).toBe(
+      "Vectora-0.3.0-linux-arm64.rpm.asc",
+    );
+  });
+
+  it("ignora o que não é instalador (par de erro)", () => {
+    expect(canonicalAssetName("latest.yml")).toBeNull();
+    expect(canonicalAssetName("SHA256SUMS")).toBeNull();
+    expect(canonicalAssetName("Vectora-0.3.0-linux-sparc.deb")).toBeNull();
+  });
+
+  it("o nome público é o que o worker procura em /download", () => {
+    for (const file of ELECTRON_BUILDER_0_3_0) {
+      const canonical = canonicalAssetName(file) as string;
+      const target = canonical.replace("Vectora-0.3.0-", "");
+      const parsed = parseDownloadTarget(target);
+      expect(parsed).not.toBeNull();
+      expect(
+        installerFilename("0.3.0", parsed!.os, parsed!.arch, parsed!.ext),
+      ).toBe(canonical);
+    }
+  });
+
+  it("falha quando dois arquivos viram o mesmo nome público (par de erro)", () => {
+    expect(() =>
+      canonicalAssetNames(
+        ["Vectora-0.3.0-linux-amd64.deb", "Vectora-0.3.0-linux-x64.deb"],
+        "0.3.0",
+      ),
+    ).toThrow(/mesmo nome público/);
+  });
+
+  it("não inclui artefatos de outra versão", () => {
+    const names = canonicalAssetNames(
+      ["Vectora-0.2.9-linux-amd64.deb", "Vectora-0.3.0-linux-amd64.deb"],
+      "0.3.0",
+    );
+    expect([...names.keys()]).toEqual(["Vectora-0.3.0-linux-amd64.deb"]);
+  });
+});
+
+describe("release 0.3.0 com os nomes reais do electron-builder", () => {
+  it("passa na validação de formatos", () => {
+    expect(() =>
+      validateReleaseFormats(ELECTRON_BUILDER_0_3_0, "0.3.0"),
+    ).not.toThrow();
+  });
+
+  it("continua bloqueando quando falta o rpm de arm64 (par de erro)", () => {
+    const files = ELECTRON_BUILDER_0_3_0.filter(
+      (file) => file !== "Vectora-0.3.0-linux-aarch64.rpm",
+    );
+    expect(() => validateReleaseFormats(files, "0.3.0")).toThrow(
+      /linux\/arm64\.rpm/,
+    );
+  });
+
+  it("indexa o instalador com o nome público e o caminho original", () => {
+    const index = indexInstallersByOsArch(
+      ELECTRON_BUILDER_0_3_0,
+      "dist",
+      "0.3.0",
+    );
+    const linuxX64 = index.get("linux/x64");
+    expect(linuxX64?.filename).toBe("Vectora-0.3.0-linux-x64.AppImage");
+    expect(linuxX64?.path).toBe(
+      join("dist", "Vectora-0.3.0-linux-x86_64.AppImage"),
+    );
+  });
+
+  it("publica a assinatura de um instalador sob o nome público", () => {
+    expect(
+      releaseSupportAsset(
+        "latest",
+        "0.3.0",
+        "Vectora-0.3.0-linux-aarch64.rpm.asc",
+      )?.key,
+    ).toBe("latest/linux/arm64/0.3.0/Vectora-0.3.0-linux-arm64.rpm.asc");
   });
 });
 
