@@ -46,10 +46,13 @@ conectado, ou enfileirados (TTL 10min) se offline.
 
 - `GET /updates/:channel/:os/:arch/latest.yml` — manifesto do
   electron-updater (sem token — Free não tem conta).
-- `GET /updates/:channel/:os/:arch/:version/:filename` — binário/blockmap.
+- `GET /updates/:channel/:os/:arch/:version/:filename` — redireciona o
+  instalador e o blockmap para o anexo da GitHub Release (versões antigas, com
+  o binário no R2, continuam sendo servidas daqui).
 - `GET /download/:channel/:target` (`:target` = `win-x64.exe`, `win-arm64.msi`,
   `mac-arm64.dmg`, `linux-x64.pkg.tar.zst` etc.) — download de primeira instalação (sem token, sem rollout — sempre a
-  versão estável do canal).
+  versão estável do canal). Redireciona (302) para o anexo da GitHub Release,
+  pelo índice `downloads.json` da versão; sem o índice, serve o binário do R2.
 - `POST /telemetry/update-result` — só enfileira (job `update_telemetry`); a
   contagem de sucesso/falha e a quarentena automática após 3 falhas em 1h
   rodam no consumer da fila `vectora-jobs` (`processUpdateTelemetry`).
@@ -94,7 +97,8 @@ handler):
 
 - Durable Object `GATEWAY_SESSION` (classe `GatewaySession`).
 - KV `GATEWAY_METRICS` — estado de OAuth device flow do gateway.
-- R2 `R2` (bucket `vectora-r2`) — instaladores + manifestos.
+- R2 `R2` (bucket `vectora-r2`) — manifestos de atualização e índices de
+  download. Os instaladores ficam na GitHub Release do Vectora, não no R2.
 - KV `KV` — config de canais/rollout/quarentena do updates.
 - D1 `DB` (`vectora-db`) — users/sessions/tokens/subscriptions/license_checks/
   payment_events/email_verifications/rag_packages/telemetry_events
@@ -149,14 +153,19 @@ ser criada.
 
 ## Publicar a distribuição de updates
 
-Os instaladores são gerados pelo pipeline do app (repositório `vectora`). Com
-os artefatos numa pasta local:
+Os instaladores são gerados pelo pipeline do app (repositório `vectora`) e
+ficam na GitHub Release dele. Depois que a release existe, com os artefatos
+numa pasta local (lidos só para calcular hash e tamanho):
 
 ```powershell
 pnpm run release -- --channel=latest --version=X.Y.Z --dist=<pasta dos instaladores>
 ```
 
-Sobe para o R2 e atualiza o canal no KV (`scripts/release.ts`). Para a linha de
+Sobe para o R2 apenas o manifesto `latest.yml` de cada SO e arquitetura, com a
+URL de cada arquivo na release, e o índice `downloads.json` da versão, e atualiza
+o canal no KV (`scripts/release.ts`). Nenhum binário é enviado ao R2. A base das
+URLs é `https://github.com/vectora-ltda/vectora/releases/download/vX.Y.Z`; use
+`--release-url=<url>` para trocá-la (só `https://github.com`). Para a linha de
 manutenção, use `--channel=maintenance`.
 
 ## Testes
