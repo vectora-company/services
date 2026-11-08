@@ -1,23 +1,27 @@
 /**
- * Publica os instaladores de `vectora/frontend/dist-electron/` no R2 e atualiza
- * o canal de release no KV (`channels.<channel>.version`).
+ * Publica o manifesto de atualização de uma versão no R2 e move o canal de
+ * release no KV (`channels.<channel>.version`).
  *
- * Uso (depois de `scons release`, a partir de services/):
- *   pnpm release -- --channel=latest --version=0.2.0 [--dist=<path>]
+ * Uso (depois de a release existir no GitHub, a partir de services/):
+ *   pnpm release -- --channel=latest --version=0.2.0 [--dist=<path>] [--release-url=<url>]
  *   pnpm release -- --channel=maintenance --version=0.1.23 [--dist=<path>]
  *
- * Sobe pra key `<channel>/<os>/<arch>/<version>/<filename>` (mesmo padrão que
- * `updates/worker.ts` já lê em GET /updates/... e GET /download/...). O
- * manifesto `latest*.yml` que o electron-builder gera junto vai pro mesmo
- * lugar, com o nome fixo `latest.yml` (é o que
- * `GET /updates/:channel/:os/:arch/latest.yml` espera).
+ * Os binários ficam na GitHub Release do Vectora e NÃO são enviados ao R2. O
+ * `--dist` só é lido para calcular o hash e o tamanho de cada instalador. Cada
+ * manifesto `latest.yml` (um por SO e arquitetura) lista a URL absoluta do
+ * arquivo na release, e `<channel>/<os>/<arch>/<version>/downloads.json` mapeia
+ * o nome público de cada instalador para essa URL, que `GET /download/...`
+ * usa para redirecionar. `--release-url` troca a base dessas URLs; o padrão é
+ * `https://github.com/vectora-ltda/vectora/releases/download/v<version>`.
  *
- * R2 via API S3 (multipart) — `wrangler r2 object put` recusa arquivos acima
- * de 300 MiB e instaladores passam disso (AppImage ~460 MiB). Requer
- * CLOUDFLARE_ACCOUNT_ID + R2_ACCESS_KEY_ID + R2_SECRET_ACCESS_KEY no env
- * (API token R2 criado no dashboard Cloudflare). O KV continua via wrangler
- * (não tem API S3 e os valores são pequenos), autenticado por
- * CLOUDFLARE_API_TOKEN.
+ * Os dois arquivos sobem pra key `<channel>/<os>/<arch>/<version>/<filename>`
+ * (mesmo padrão que `updates/worker.ts` já lê). O manifesto tem o nome fixo
+ * `latest.yml`, que `GET /updates/:channel/:os/:arch/latest.yml` espera.
+ *
+ * R2 via API S3. Requer CLOUDFLARE_ACCOUNT_ID + R2_ACCESS_KEY_ID +
+ * R2_SECRET_ACCESS_KEY no env (API token R2 criado no dashboard Cloudflare). O
+ * KV continua via wrangler (não tem API S3 e os valores são pequenos),
+ * autenticado por CLOUDFLARE_API_TOKEN.
  */
 import {
   DeleteObjectsCommand,
@@ -29,7 +33,6 @@ import { Upload } from "@aws-sdk/lib-storage";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
-  createReadStream,
   readFileSync,
   readdirSync,
   rmSync,
@@ -38,7 +41,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { stringify } from "yaml";
 import { REQUIRED_RELEASE_FORMATS } from "../src/updates/release-matrix";
 
@@ -57,6 +60,7 @@ const CONTENT_TYPES: Record<string, string> = {
   flatpak: "application/vnd.flatpak",
   gz: "application/gzip",
   yml: "application/x-yaml",
+  json: "application/json",
   blockmap: "application/octet-stream",
   asc: "application/pgp-signature",
   SUMS: "text/plain; charset=utf-8",
@@ -283,23 +287,91 @@ export function resolveInstaller(
   return installer;
 }
 
-/** Build the per-architecture update manifest consumed by electron-updater. */
+/**
+ * Build the per-architecture update manifest consumed by electron-updater.
+ * `downloadUrl` é a URL absoluta do arquivo na GitHub Release; sem ela, o
+ * manifesto lista só o nome do arquivo, relativo ao endereço do manifesto.
+ */
 export function buildArchManifest(
   version: string,
   installerPath: string,
   installerFilename: string,
   releaseNotes?: string,
+  downloadUrl?: string,
 ): ArchManifest {
   const sha512 = sha512Base64(installerPath);
   const size = statSync(installerPath).size;
+  const location = downloadUrl ?? installerFilename;
   return {
     version,
-    files: [{ url: installerFilename, sha512, size }],
-    path: installerFilename,
+    files: [{ url: location, sha512, size }],
+    path: location,
     sha512,
     releaseDate: new Date().toISOString(),
     ...(releaseNotes?.trim() ? { releaseNotes: releaseNotes.trim() } : {}),
   };
+}
+
+/** Repositório cujas GitHub Releases guardam os instaladores. */
+export const DEFAULT_RELEASE_REPOSITORY = "vectora-ltda/vectora";
+
+/** Base padrão das URLs de download: a GitHub Release da versão. */
+export function defaultReleaseUrl(version: string): string {
+  return `https://github.com/${DEFAULT_RELEASE_REPOSITORY}/releases/download/v${version}`;
+}
+
+/**
+ * Valida a base das URLs de download e tira a barra final. O manifesto é
+ * lido por todos os clientes instalados, então ele só pode apontar para
+ * `https://github.com`.
+ */
+export function normalizeReleaseUrl(value: string): string {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error(`--release-url inválida: ${JSON.stringify(value)}`);
+  }
+  if (url.protocol !== "https:" || url.hostname !== "github.com") {
+    throw new Error(
+      `--release-url precisa ser uma URL https do GitHub (github.com): ${JSON.stringify(value)}`,
+    );
+  }
+  return `${url.origin}${url.pathname.replace(/\/+$/, "")}`;
+}
+
+/** URL do anexo na release: o nome do anexo é o do arquivo real, não o público. */
+export function manifestDownloadUrl(
+  releaseUrl: string,
+  installerPath: string,
+): string {
+  return `${releaseUrl}/${basename(installerPath)}`;
+}
+
+/**
+ * Índice de download por `os/arch`: nome público do instalador → URL do anexo
+ * na release (que mantém o nome do electron-builder, como `amd64` ou
+ * `.pacman`). Só entram instaladores da versão publicada; blockmaps,
+ * manifestos e checksums ficam de fora.
+ */
+export function buildDownloadIndex(
+  files: string[],
+  version: string,
+  releaseUrl: string,
+  publicNames: Map<string, string>,
+): Map<string, Record<string, string>> {
+  const index = new Map<string, Record<string, string>>();
+  for (const file of files) {
+    const match = INSTALLER_RE.exec(file);
+    if (!match?.groups || match.groups.version !== version) continue;
+    const publicName = publicNames.get(file);
+    if (!publicName) continue;
+    const key = `${match.groups.os}/${normalizeInstallerArch(match.groups.arch ?? "")}`;
+    const entry = index.get(key) ?? {};
+    entry[publicName] = `${releaseUrl}/${file}`;
+    index.set(key, entry);
+  }
+  return index;
 }
 
 /**
@@ -382,11 +454,17 @@ export function parseArgs(argv: string[]): {
   channel: UpdateChannel;
   version: string;
   dist: string;
+  releaseUrl: string;
 } {
-  const args = Object.fromEntries(
+  const args: Record<string, string | undefined> = Object.fromEntries(
     argv
       .filter((a) => a.startsWith("--"))
-      .map((a) => a.slice(2).split("=") as [string, string]),
+      .map((a): [string, string | undefined] => {
+        const equals = a.indexOf("=");
+        return equals === -1
+          ? [a.slice(2), undefined]
+          : [a.slice(2, equals), a.slice(equals + 1)];
+      }),
   );
   const channel = (args.channel?.trim() || "latest") as UpdateChannel;
   const version = args.version;
@@ -396,7 +474,11 @@ export function parseArgs(argv: string[]): {
   if (!version) {
     throw new Error("--version=X.Y.Z é obrigatório");
   }
-  return { channel, version, dist };
+  const releaseUrl =
+    args["release-url"] === undefined
+      ? defaultReleaseUrl(version)
+      : normalizeReleaseUrl(args["release-url"]);
+  return { channel, version, dist, releaseUrl };
 }
 
 export function extOf(filename: string): string {
@@ -443,24 +525,6 @@ let s3Singleton: S3Client | null = null;
 function s3Client(): S3Client {
   s3Singleton ??= new S3Client(r2ClientConfig());
   return s3Singleton;
-}
-
-async function uploadFile(
-  bucket: string,
-  key: string,
-  filePath: string,
-  contentType: string,
-): Promise<void> {
-  console.log(`↑ ${key}`);
-  await new Upload({
-    client: s3Client(),
-    params: {
-      Bucket: bucket,
-      Key: key,
-      Body: createReadStream(filePath),
-      ContentType: contentType,
-    },
-  }).done();
 }
 
 async function uploadBuffer(
@@ -733,7 +797,9 @@ export function selectManifestInstaller(
 }
 
 async function main(): Promise<void> {
-  const { channel, version, dist } = parseArgs(process.argv.slice(2));
+  const { channel, version, dist, releaseUrl } = parseArgs(
+    process.argv.slice(2),
+  );
   const bucket = "vectora-r2";
   const releaseNotes = readReleaseNotes();
 
@@ -745,73 +811,52 @@ async function main(): Promise<void> {
   validateReleaseFormats(files, version);
   const publicNames = canonicalAssetNames(files, version);
 
+  // Os binários já estão na GitHub Release. O R2 recebe só o manifesto de cada
+  // SO e arquitetura e o índice de downloads; os instaladores em `dist` são
+  // lidos apenas para calcular hash e tamanho.
   const uploadedKeys: string[] = [];
   for (const file of files) {
     const manifestOs = MANIFEST_OS[file];
-    if (manifestOs) {
-      for (const arch of MANIFEST_ARCHES[manifestOs] ?? []) {
-        const installer = resolveInstaller(
-          installersByOsArch,
-          manifestOs,
-          arch,
-          file,
-        );
-        const manifest = buildArchManifest(
-          version,
-          installer.path,
-          installer.filename,
-          releaseNotes,
-        );
-        const key = `${channel}/${manifestOs}/${arch}/${version}/latest.yml`;
-        await uploadBuffer(
-          bucket,
-          key,
-          Buffer.from(stringify(manifest)),
-          CONTENT_TYPES.yml,
-        );
-        uploadedKeys.push(key);
-      }
-      continue;
-    }
-
-    const blockmap = BLOCKMAP_RE.exec(file);
-    if (blockmap?.groups) {
-      const { version: blockmapVersion, os, arch: rawArch } = blockmap.groups;
-      if (blockmapVersion !== version) continue;
-      const arch = normalizeInstallerArch(rawArch);
-      const key = `${channel}/${os}/${arch}/${version}/${publicNames.get(file) ?? file}`;
-      await uploadFile(bucket, key, join(dist, file), CONTENT_TYPES.blockmap);
-      uploadedKeys.push(key);
-      continue;
-    }
-
-    const supportAsset = releaseSupportAsset(channel, version, file);
-    if (supportAsset) {
-      await uploadFile(
-        bucket,
-        supportAsset.key,
-        join(dist, file),
-        supportAsset.contentType,
+    if (!manifestOs) continue;
+    for (const arch of MANIFEST_ARCHES[manifestOs] ?? []) {
+      const installer = resolveInstaller(
+        installersByOsArch,
+        manifestOs,
+        arch,
+        file,
       );
-      uploadedKeys.push(supportAsset.key);
-      continue;
+      const manifest = buildArchManifest(
+        version,
+        installer.path,
+        installer.filename,
+        releaseNotes,
+        manifestDownloadUrl(releaseUrl, installer.path),
+      );
+      const key = `${channel}/${manifestOs}/${arch}/${version}/latest.yml`;
+      await uploadBuffer(
+        bucket,
+        key,
+        Buffer.from(stringify(manifest)),
+        CONTENT_TYPES.yml,
+      );
+      uploadedKeys.push(key);
     }
+  }
 
-    const match = INSTALLER_RE.exec(file);
-    if (!match?.groups) continue;
-    const { version: installerVersion, os, arch: rawArch } = match.groups;
-    const arch = normalizeInstallerArch(rawArch);
-    // Mesmo filtro de indexInstallersByOsArch — um instalador de release
-    // anterior sobrando em dist/ não pode ser publicado sob a key da
-    // versão atual só porque casa o regex. Cada formato válido entra em
-    // uma key própria; nenhum .exe, .msi, .dmg, AppImage, .deb ou .rpm é
-    // descartado por haver outro formato para a mesma arch.
-    if (installerVersion !== version) continue;
-    const publicName = publicNames.get(file) ?? file;
-    const key = `${channel}/${os}/${arch}/${version}/${publicName}`;
-    const contentType =
-      CONTENT_TYPES[extOf(publicName)] ?? "application/octet-stream";
-    await uploadFile(bucket, key, join(dist, file), contentType);
+  const downloadIndex = buildDownloadIndex(
+    files,
+    version,
+    releaseUrl,
+    publicNames,
+  );
+  for (const [osArch, entry] of downloadIndex) {
+    const key = `${channel}/${osArch}/${version}/downloads.json`;
+    await uploadBuffer(
+      bucket,
+      key,
+      Buffer.from(JSON.stringify({ version, files: entry }, null, 2)),
+      CONTENT_TYPES.json,
+    );
     uploadedKeys.push(key);
   }
 

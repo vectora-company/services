@@ -362,6 +362,49 @@ describe("GET /updates/:channel/:os/:arch/latest.yml — sem token", () => {
     expect(res.status).toBe(200);
   });
 
+  it("serve o nome Linux esperado pelo electron-updater usando o manifesto canônico", async () => {
+    const requested: string[] = [];
+    const env = {
+      KV: {
+        get: async () =>
+          JSON.stringify({
+            channels: { latest: { version: "0.3.0", rollout_percent: 100 } },
+            quarantined: [],
+          }),
+        put: async () => {},
+      },
+      R2: {
+        get: async (key: string) => {
+          requested.push(key);
+          return {
+            body: "version: 0.3.0\npath: Vectora-0.3.0-linux-x64.deb",
+            httpMetadata: { contentType: "application/x-yaml" },
+            httpEtag: '"etag"',
+          };
+        },
+      },
+    };
+
+    const res = await app.request(
+      "/updates/latest/linux/x64/latest-linux.yml",
+      {},
+      env as never,
+    );
+
+    expect(res.status).toBe(200);
+    expect(await res.text()).toContain("version: 0.3.0");
+    expect(requested).toEqual(["latest/linux/x64/0.3.0/latest.yml"]);
+  });
+
+  it("rejeita nomes de manifesto não reconhecidos", async () => {
+    const res = await app.request("/updates/latest/linux/x64/other.yml", {}, {
+      KV: { get: async () => null },
+      R2: { get: async () => null },
+    } as never);
+
+    expect(res.status).toBe(404);
+  });
+
   it("sem config nenhuma no KV — trata como canais vazios → 404", async () => {
     const env = {
       KV: { get: async () => null, put: async () => {} },

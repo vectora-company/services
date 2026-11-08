@@ -80,7 +80,7 @@ describe("contrato do updater com o app desktop", () => {
   // /updates/${env.VECTORA_UPDATE_CHANNEL}/${os}/${arch} com channel "latest";
   // o lado do app é testado no repositório do Vectora. Aqui fica o lado do
   // Worker: a rota que serve esse manifesto por canal/os/arch.
-  it("serve latest.yml por canal, os e arch", () => {
+  it("serve os nomes de manifesto do updater por canal, os e arch", () => {
     const workerPath = join(
       __dirname,
       "..",
@@ -89,9 +89,11 @@ describe("contrato do updater com o app desktop", () => {
       "updates",
       "worker.ts",
     );
-    expect(readFileSync(workerPath, "utf8")).toContain(
-      "/updates/:channel/:os/:arch/latest.yml",
-    );
+    const workerSource = readFileSync(workerPath, "utf8");
+    expect(workerSource).toContain("/updates/:channel/:os/:arch/:manifest");
+    expect(workerSource).toContain('manifest !== "latest.yml"');
+    expect(workerSource).toContain('manifest !== "latest-linux.yml"');
+    expect(workerSource).toContain('manifest !== "latest-mac.yml"');
   });
 });
 

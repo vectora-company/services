@@ -94,7 +94,17 @@ async function getExactArchObject(
 // Sem token: Free não tem conta, checar/baixar atualização não pode depender
 // de estar logado. Rollout/quarentena continuam controlando QUAL versão é
 // servida — isso é sobre segurança de release, não sobre autenticação.
-app.get("/updates/:channel/:os/:arch/latest.yml", async (c) => {
+app.get("/updates/:channel/:os/:arch/:manifest", async (c) => {
+  const { manifest } = c.req.param();
+  // electron-updater asks for platform-suffixed channel files on macOS and
+  // Linux. Releases store one generic `latest.yml` per OS/architecture.
+  if (
+    manifest !== "latest.yml" &&
+    manifest !== "latest-linux.yml" &&
+    manifest !== "latest-mac.yml"
+  ) {
+    return c.notFound();
+  }
   const token = c.req.query("token") ?? c.req.header("X-Vectora-Token") ?? "";
   const { channel, os, arch } = c.req.param();
   const config = await getConfig(c.env.KV);
@@ -122,6 +132,68 @@ app.get("/updates/:channel/:os/:arch/latest.yml", async (c) => {
   });
 });
 
+/**
+ * Os instaladores ficam na GitHub Release; o R2 guarda só o manifesto e o
+ * índice `<channel>/<os>/<arch>/<version>/downloads.json`, que mapeia o nome
+ * público de cada instalador para a URL do anexo. Um redirect nunca sai do
+ * github.com, mesmo que o índice no R2 seja alterado.
+ */
+export function githubReleaseUrl(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && url.hostname === "github.com"
+      ? url.toString()
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+async function readDownloadIndex(
+  r2: R2Bucket,
+  channel: string,
+  os: string,
+  arch: string,
+  version: string,
+): Promise<Record<string, unknown> | null> {
+  const obj = await r2.get(
+    `${channel}/${os}/${arch}/${version}/downloads.json`,
+  );
+  if (!obj) return null;
+  try {
+    const parsed: unknown = JSON.parse(await obj.text());
+    if (typeof parsed !== "object" || parsed === null) return null;
+    const files = (parsed as { files?: unknown }).files;
+    if (typeof files !== "object" || files === null || Array.isArray(files)) {
+      return null;
+    }
+    return files as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
+/** URL do anexo na release para `filename`; o blockmap acompanha o instalador. */
+async function releaseUrlFor(
+  r2: R2Bucket,
+  channel: string,
+  os: string,
+  arch: string,
+  version: string,
+  filename: string,
+): Promise<string | null> {
+  const files = await readDownloadIndex(r2, channel, os, arch, version);
+  if (!files) return null;
+  const direct = githubReleaseUrl(files[filename]);
+  if (direct) return direct;
+  if (!filename.endsWith(".blockmap")) return null;
+  const installer = githubReleaseUrl(
+    files[filename.slice(0, -".blockmap".length)],
+  );
+  return installer ? githubReleaseUrl(`${installer}.blockmap`) : null;
+}
+
 app.get("/updates/:channel/:os/:arch/:version/:filename", async (c) => {
   const { channel, os, arch, version, filename } = c.req.param();
   const obj = await getExactArchObject(
@@ -132,7 +204,21 @@ app.get("/updates/:channel/:os/:arch/:version/:filename", async (c) => {
     version,
     filename,
   );
-  if (!obj) return c.text("not found", 404);
+  if (!obj) {
+    const target = await releaseUrlFor(
+      c.env.R2,
+      channel,
+      os,
+      arch,
+      version,
+      filename,
+    );
+    if (!target) return c.text("not found", 404);
+    return new Response(null, {
+      status: 302,
+      headers: { Location: target, "Cache-Control": "public, max-age=3600" },
+    });
+  }
   return new Response(obj.body, {
     headers: {
       "Content-Type":
@@ -185,6 +271,26 @@ app.get("/download/:channel/:target", async (c) => {
   if (!version) return c.text("no version available", 404);
 
   const filename = installerFilename(version, os, arch, ext);
+  // Versões publicadas desde a GitHub Release redirecionam para o anexo; as
+  // anteriores, que ainda têm o binário no R2, continuam sendo servidas daqui.
+  const release = await releaseUrlFor(
+    c.env.R2,
+    channel,
+    os,
+    arch,
+    version,
+    filename,
+  );
+  if (release) {
+    return new Response(null, {
+      status: 302,
+      headers: {
+        Location: release,
+        "Cache-Control": "public, max-age=300",
+        "X-Vectora-Version": version,
+      },
+    });
+  }
   const key = `${channel}/${os}/${arch}/${version}/${filename}`;
   const obj = await c.env.R2.get(key);
   if (!obj) return c.text("not found", 404);
