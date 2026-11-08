@@ -94,7 +94,17 @@ async function getExactArchObject(
 // Sem token: Free não tem conta, checar/baixar atualização não pode depender
 // de estar logado. Rollout/quarentena continuam controlando QUAL versão é
 // servida — isso é sobre segurança de release, não sobre autenticação.
-app.get("/updates/:channel/:os/:arch/latest.yml", async (c) => {
+app.get("/updates/:channel/:os/:arch/:manifest", async (c) => {
+  const { manifest } = c.req.param();
+  // electron-updater asks for platform-suffixed channel files on macOS and
+  // Linux. Releases store one generic `latest.yml` per OS/architecture.
+  if (
+    manifest !== "latest.yml" &&
+    manifest !== "latest-linux.yml" &&
+    manifest !== "latest-mac.yml"
+  ) {
+    return c.notFound();
+  }
   const token = c.req.query("token") ?? c.req.header("X-Vectora-Token") ?? "";
   const { channel, os, arch } = c.req.param();
   const config = await getConfig(c.env.KV);
