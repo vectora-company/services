@@ -455,8 +455,8 @@ describe("POST /admin/issues/:id/respond", () => {
     )
       .bind(
         id,
-        "vectora-ltda/vectora-issues",
-        "https://github.com/vectora-ltda/vectora-issues/issues/9920",
+        "vectora-company/vectora-issues",
+        "https://github.com/vectora-company/vectora-issues/issues/9920",
       )
       .run();
     vi.stubGlobal(
@@ -564,7 +564,7 @@ describe("POST /admin/issues/:id/respond", () => {
     await env.DB.prepare(
       "INSERT INTO issues (id, title, category, description, response, response_version, github_repo, github_number, github_sync_state, response_sync_lease_until) VALUES (?, 'Corrida', 'bug', 'Descrição', 'Resposta em publicação', 1, ?, 9911, 'response_syncing', datetime('now', '+5 minutes'))",
     )
-      .bind(id, "vectora-ltda/vectora-issues")
+      .bind(id, "vectora-company/vectora-issues")
       .run();
 
     const res = await admin.request(
@@ -603,8 +603,8 @@ describe("POST /admin/issues/:id/respond", () => {
     )
       .bind(
         id,
-        "vectora-ltda/vectora-issues",
-        "https://github.com/vectora-ltda/vectora-issues/issues/9912",
+        "vectora-company/vectora-issues",
+        "https://github.com/vectora-company/vectora-issues/issues/9912",
       )
       .run();
 
@@ -675,8 +675,8 @@ describe("POST /admin/issues/:id/respond", () => {
     )
       .bind(
         id,
-        "vectora-ltda/vectora-issues",
-        "https://github.com/vectora-ltda/vectora-issues/issues/9913",
+        "vectora-company/vectora-issues",
+        "https://github.com/vectora-company/vectora-issues/issues/9913",
       )
       .run();
     vi.stubGlobal(
@@ -722,8 +722,8 @@ describe("POST /admin/issues/:id/respond", () => {
     )
       .bind(
         id,
-        "vectora-ltda/vectora-issues",
-        "https://github.com/vectora-ltda/vectora-issues/issues/9914",
+        "vectora-company/vectora-issues",
+        "https://github.com/vectora-company/vectora-issues/issues/9914",
       )
       .run();
     let releaseFirstLookup!: (response: Response) => void;

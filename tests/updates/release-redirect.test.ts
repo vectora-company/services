@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import app, { githubReleaseUrl } from "../../src/updates/worker";
 
 const RELEASE =
-  "https://github.com/vectora-ltda/vectora/releases/download/v1.2.0";
+  "https://github.com/vectora-company/vectora/releases/download/v1.2.0";
 
 const CONFIG = {
   channels: { latest: { version: "1.2.0", rollout_percent: 100 } },
@@ -109,7 +109,7 @@ describe("GET /download/:channel/:target com o índice da release", () => {
       quarantined: ["1.2.0"],
     };
     const previous =
-      "https://github.com/vectora-ltda/vectora/releases/download/v1.1.0";
+      "https://github.com/vectora-company/vectora/releases/download/v1.1.0";
     const res = await app.request(
       "/download/latest/win-x64.exe",
       {},

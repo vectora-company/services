@@ -157,7 +157,7 @@ pnpm run release -- --channel=latest --version=X.Y.Z --dist=<pasta dos instalado
 Sobe para o R2 apenas o manifesto `latest.yml` de cada SO e arquitetura, com a
 URL de cada arquivo na release, e o índice `downloads.json` da versão, e atualiza
 o canal no KV (`scripts/release.ts`). Nenhum binário é enviado ao R2. A base das
-URLs é `https://github.com/vectora-ltda/vectora/releases/download/vX.Y.Z`; use
+URLs é `https://github.com/vectora-company/vectora/releases/download/vX.Y.Z`; use
 `--release-url=<url>` para trocá-la (só `https://github.com`). Para a linha de
 manutenção, use `--channel=maintenance`.
 

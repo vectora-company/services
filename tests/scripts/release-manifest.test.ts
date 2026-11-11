@@ -15,7 +15,7 @@ import {
 } from "../../scripts/release";
 
 const RELEASE =
-  "https://github.com/vectora-ltda/vectora/releases/download/v0.3.0";
+  "https://github.com/vectora-company/vectora/releases/download/v0.3.0";
 
 describe("URL da release que recebe os binários", () => {
   it("o padrão é a GitHub Release da versão no repositório do Vectora", () => {
@@ -131,7 +131,7 @@ describe("manifesto que aponta para a release", () => {
     };
 
     expect(parsed.files[0]?.url).toMatch(
-      /^https:\/\/github\.com\/vectora-ltda\/vectora\/releases\/download\/v0\.3\.0\//,
+      /^https:\/\/github\.com\/vectora-company\/vectora\/releases\/download\/v0\.3\.0\//,
     );
   });
 });

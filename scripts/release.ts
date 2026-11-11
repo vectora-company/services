@@ -12,7 +12,7 @@
  * arquivo na release, e `<channel>/<os>/<arch>/<version>/downloads.json` mapeia
  * o nome público de cada instalador para essa URL, que `GET /download/...`
  * usa para redirecionar. `--release-url` troca a base dessas URLs; o padrão é
- * `https://github.com/vectora-ltda/vectora/releases/download/v<version>`.
+ * `https://github.com/vectora-company/vectora/releases/download/v<version>`.
  *
  * Os dois arquivos sobem pra key `<channel>/<os>/<arch>/<version>/<filename>`
  * (mesmo padrão que `updates/worker.ts` já lê). O manifesto tem o nome fixo
@@ -313,7 +313,7 @@ export function buildArchManifest(
 }
 
 /** Repositório cujas GitHub Releases guardam os instaladores. */
-export const DEFAULT_RELEASE_REPOSITORY = "vectora-ltda/vectora";
+export const DEFAULT_RELEASE_REPOSITORY = "vectora-company/vectora";
 
 /** Base padrão das URLs de download: a GitHub Release da versão. */
 export function defaultReleaseUrl(version: string): string {

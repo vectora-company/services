@@ -11,7 +11,7 @@ would expose the problem before a fix is available.
 
 **How to report:**
 
-1. Open a [GitHub Security Advisory](https://github.com/vectora-ltda/services/security/advisories/new) (private)
+1. Open a [GitHub Security Advisory](https://github.com/vectora-company/services/security/advisories/new) (private)
 2. Include: affected route or module, vulnerability type, steps to reproduce,
    estimated impact
 

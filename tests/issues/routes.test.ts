@@ -168,20 +168,21 @@ describe("POST /issues/github/webhook", () => {
     )
       .bind(
         issueId,
-        "vectora-ltda/vectora-issues",
+        "vectora-company/vectora-issues",
         9880,
-        "https://github.com/vectora-ltda/vectora-issues/issues/9880",
+        "https://github.com/vectora-company/vectora-issues/issues/9880",
       )
       .run();
     const payload = {
       action: "edited",
-      repository: { full_name: "vectora-ltda/vectora-issues" },
+      repository: { full_name: "vectora-company/vectora-issues" },
       issue: {
         number: 9880,
         title: "Promoção editada",
         body: "body atualizado",
         state: "open",
-        html_url: "https://github.com/vectora-ltda/vectora-issues/issues/9880",
+        html_url:
+          "https://github.com/vectora-company/vectora-issues/issues/9880",
       },
     };
     expect((await signedWebhook(payload, "delivery-9880")).status).toBe(200);
@@ -204,13 +205,14 @@ describe("POST /issues/github/webhook", () => {
 
     const payload = {
       action: "opened",
-      repository: { full_name: "vectora-ltda/vectora-issues" },
+      repository: { full_name: "vectora-company/vectora-issues" },
       issue: {
         number: 9876,
         title: "Webhook issue",
         body: "body",
         state: "open",
-        html_url: "https://github.com/vectora-ltda/vectora-issues/issues/9876",
+        html_url:
+          "https://github.com/vectora-company/vectora-issues/issues/9876",
       },
     };
     expect((await signedWebhook(payload, "delivery-9876")).status).toBe(200);
@@ -224,12 +226,12 @@ describe("POST /issues/github/webhook", () => {
     const issueNumber = 10000 + Math.floor(Math.random() * 100000);
     const invalidPayload = {
       action: "opened",
-      repository: { full_name: "vectora-ltda/vectora-issues" },
+      repository: { full_name: "vectora-company/vectora-issues" },
       issue: {
         number: issueNumber,
         body: "body",
         state: "open",
-        html_url: `https://github.com/vectora-ltda/vectora-issues/issues/${issueNumber}`,
+        html_url: `https://github.com/vectora-company/vectora-issues/issues/${issueNumber}`,
       },
     };
     const failed = await signedWebhook(invalidPayload, delivery);
@@ -262,13 +264,14 @@ describe("POST /issues/github/webhook", () => {
       .run();
     const payload = {
       action: "opened",
-      repository: { full_name: "vectora-ltda/vectora-issues" },
+      repository: { full_name: "vectora-company/vectora-issues" },
       issue: {
         number: 9878,
         title: "Entrega recuperada",
         body: "body",
         state: "open",
-        html_url: "https://github.com/vectora-ltda/vectora-issues/issues/9878",
+        html_url:
+          "https://github.com/vectora-company/vectora-issues/issues/9878",
       },
     };
     expect((await signedWebhook(payload, delivery)).status).toBe(200);
@@ -296,13 +299,14 @@ describe("POST /issues/github/webhook", () => {
 
   it("mirrors edited and deleted comments without exposing reporter email", async () => {
     const base = {
-      repository: { full_name: "vectora-ltda/vectora-issues" },
+      repository: { full_name: "vectora-company/vectora-issues" },
       issue: {
         number: 9877,
         title: "Comment issue",
         body: "body",
         state: "open",
-        html_url: "https://github.com/vectora-ltda/vectora-issues/issues/9877",
+        html_url:
+          "https://github.com/vectora-company/vectora-issues/issues/9877",
       },
     };
     await signedWebhook({ ...base, action: "opened" }, "delivery-9877-open");
@@ -384,7 +388,7 @@ describe("POST /issues/github/webhook", () => {
             title: "bug pendente",
             body: "body",
             state: "open",
-            html_url: "https://github.com/vectora-ltda/vectora/issues/4321",
+            html_url: "https://github.com/vectora-company/vectora/issues/4321",
           }),
           { status: 201 },
         );
@@ -426,13 +430,13 @@ describe("POST /issues/github/webhook", () => {
                 {
                   number: 9890,
                   html_url:
-                    "https://github.com/vectora-ltda/vectora-issues/issues/9890",
+                    "https://github.com/vectora-company/vectora-issues/issues/9890",
                   user: { login: "attacker" },
                 },
                 {
                   number: 9891,
                   html_url:
-                    "https://github.com/vectora-ltda/vectora-issues/issues/9891",
+                    "https://github.com/vectora-company/vectora-issues/issues/9891",
                   user: { login: "vectora-bot" },
                 },
               ],
@@ -487,13 +491,13 @@ describe("POST /issues/github/webhook", () => {
                 {
                   number: 9892,
                   html_url:
-                    "https://github.com/vectora-ltda/vectora/issues/9892",
+                    "https://github.com/vectora-company/vectora/issues/9892",
                   user: { login: "attacker" },
                 },
                 {
                   number: 9893,
                   html_url:
-                    "https://github.com/vectora-ltda/vectora/issues/9893",
+                    "https://github.com/vectora-company/vectora/issues/9893",
                   user: { login: "vectora-bot" },
                 },
               ],
@@ -556,10 +560,10 @@ describe("POST /issues/github/webhook", () => {
     )
       .bind(
         issueId,
-        "vectora-ltda/vectora-issues",
-        "https://github.com/vectora-ltda/vectora-issues/issues/77",
-        "vectora-ltda/vectora",
-        "https://github.com/vectora-ltda/vectora/issues/4321",
+        "vectora-company/vectora-issues",
+        "https://github.com/vectora-company/vectora-issues/issues/77",
+        "vectora-company/vectora",
+        "https://github.com/vectora-company/vectora/issues/4321",
       )
       .run();
     const requests: string[] = [];
@@ -600,8 +604,8 @@ describe("POST /issues/github/webhook", () => {
     )
       .bind(
         issueId,
-        "vectora-ltda/vectora-issues",
-        "https://github.com/vectora-ltda/vectora-issues/issues/9881",
+        "vectora-company/vectora-issues",
+        "https://github.com/vectora-company/vectora-issues/issues/9881",
       )
       .run();
     const requests: string[] = [];
@@ -616,7 +620,8 @@ describe("POST /issues/github/webhook", () => {
           return new Response(
             JSON.stringify({
               number: 9882,
-              html_url: "https://github.com/vectora-ltda/vectora/issues/9882",
+              html_url:
+                "https://github.com/vectora-company/vectora/issues/9882",
             }),
             { status: 201 },
           );
@@ -671,8 +676,8 @@ describe("POST /issues/github/webhook", () => {
     )
       .bind(
         issueId,
-        "vectora-ltda/vectora-issues",
-        "https://github.com/vectora-ltda/vectora-issues/issues/9883",
+        "vectora-company/vectora-issues",
+        "https://github.com/vectora-company/vectora-issues/issues/9883",
       )
       .run();
 
@@ -696,7 +701,8 @@ describe("POST /issues/github/webhook", () => {
           return new Response(
             JSON.stringify({
               number: 9884,
-              html_url: "https://github.com/vectora-ltda/vectora/issues/9884",
+              html_url:
+                "https://github.com/vectora-company/vectora/issues/9884",
             }),
             { status: 201 },
           );
@@ -770,8 +776,8 @@ describe("POST /issues/github/webhook", () => {
     )
       .bind(
         issueId,
-        "vectora-ltda/vectora",
-        "https://github.com/vectora-ltda/vectora/issues/9918",
+        "vectora-company/vectora",
+        "https://github.com/vectora-company/vectora/issues/9918",
       )
       .run();
 
@@ -832,8 +838,8 @@ describe("POST /issues/github/webhook", () => {
     )
       .bind(
         issueId,
-        "vectora-ltda/vectora",
-        "https://github.com/vectora-ltda/vectora/issues/9919",
+        "vectora-company/vectora",
+        "https://github.com/vectora-company/vectora/issues/9919",
       )
       .run();
 
@@ -871,7 +877,7 @@ describe("POST /issues/github/webhook", () => {
     const oldPublication = syncIssueResponse(
       { ...env, GITHUB_TOKEN: "test-token" },
       issueId,
-      "vectora-ltda/vectora",
+      "vectora-company/vectora",
       9919,
       "Resposta publicada",
       false,
@@ -920,9 +926,9 @@ describe("POST /issues/github/webhook", () => {
         issueId,
         "Issue sem comentários remotos",
         "body",
-        "vectora-ltda/vectora-issues",
+        "vectora-company/vectora-issues",
         9999,
-        "https://github.com/vectora-ltda/vectora-issues/issues/9999",
+        "https://github.com/vectora-company/vectora-issues/issues/9999",
       )
       .run();
     await env.DB.prepare(
@@ -946,7 +952,7 @@ describe("POST /issues/github/webhook", () => {
     await reconcileIssueComments(
       { ...env, GITHUB_TOKEN: "test-token" },
       issueId,
-      "vectora-ltda/vectora-issues",
+      "vectora-company/vectora-issues",
       9999,
     );
 

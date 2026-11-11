@@ -1,8 +1,8 @@
 import type { Env } from "../gateway/types";
 
 const API = "https://api.github.com";
-const DEFAULT_INTAKE_REPO = "vectora-ltda/vectora-issues";
-const DEFAULT_CORE_REPO = "vectora-ltda/vectora";
+const DEFAULT_INTAKE_REPO = "vectora-company/vectora-issues";
+const DEFAULT_CORE_REPO = "vectora-company/vectora";
 
 export interface GitHubIssue {
   number: number;

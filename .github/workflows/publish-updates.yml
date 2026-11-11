@@ -33,7 +33,7 @@ permissions:
 env:
   NODE_VERSION: "24"
   PNPM_VERSION: "11.5.0"
-  APP_REPOSITORY: vectora-ltda/vectora
+  APP_REPOSITORY: vectora-company/vectora
 
 jobs:
   publish:
