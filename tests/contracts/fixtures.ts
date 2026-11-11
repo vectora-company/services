@@ -69,28 +69,6 @@ export const event = {
   at: NOW,
 } as const;
 
-export const job = {
-  schemaVersion: 1,
-  id: "job_01",
-  kind: "review",
-  accountId: "acc_01",
-  organizationId: null,
-  repository: "vectora-ltda/vectora",
-  idempotencyKey: "review:vectora-ltda/vectora:12:abcdef0",
-  state: "pending",
-  attempts: 0,
-  maxAttempts: 3,
-  createdAt: NOW,
-  expiresAt: "2026-11-05T13:00:00.000Z",
-} as const;
-
-export const callback = {
-  schemaVersion: 1,
-  jobId: "job_01",
-  status: "succeeded",
-  reviewText: "Sem achados.",
-} as const;
-
 export const session = {
   schemaVersion: 1,
   sessionId: "ses_01",

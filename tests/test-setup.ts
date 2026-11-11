@@ -8,6 +8,8 @@ import registrySyncStateSql from "../migrations/0002_registry_sync_state.sql?raw
 import registrySyncSeedSql from "../migrations/0003_seed_registry_sync_state.sql?raw";
 // @ts-expect-error — Vite `?raw` import, resolvido em build/test time (esbuild).
 import registrySyncRunsSql from "../migrations/0004_registry_sync_runs.sql?raw";
+// @ts-expect-error — Vite `?raw` import, resolvido em build/test time (esbuild).
+import removeLegacyReviewSql from "../migrations/0005_remove_legacy_review.sql?raw";
 
 // Guarda de rede hermética. O `queueConsumers: ["vectora-email"]` do
 // vitest.config faz o miniflare ENTREGAR de verdade os emails enfileirados
@@ -69,4 +71,5 @@ beforeAll(async () => {
   await applyMigration(registrySyncStateSql as string);
   await applyMigration(registrySyncSeedSql as string);
   await applyMigration(registrySyncRunsSql as string);
+  await applyMigration(removeLegacyReviewSql as string);
 });

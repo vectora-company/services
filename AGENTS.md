@@ -24,10 +24,10 @@ uv run ruff check utils          # lint do tooling
   não combina com o roteador do Hono); intencional, não um desvio a corrigir.
 - Demais módulos (`auth`, `billing`, `license`, `gdpr`, `api-keys`, `issues`,
   `memory-buckets`, `registry`, `telemetry`, `updates`, `oauth`, `profile`,
-  `admin`, `gha-bot`): um router Hono por responsabilidade, sobre D1.
+  `admin`): um router Hono por responsabilidade, sobre D1.
 - `src/queue-consumer.ts`: consumers das filas de e-mail e de jobs.
-- `migrations/`: `0001_schema.sql` é idempotente e reaplicável; o deploy roda o
-  preflight de colunas antes dele.
+- `migrations/`: `0001_schema.sql` inicializa apenas um D1 vazio; mudanças de
+  schema são arquivos numerados, aplicados pelo ledger do Wrangler.
 - `scripts/release.ts`: publica instaladores no R2 e atualiza o canal no KV.
 - `utils/`: tooling de release e checagens. É o mesmo código do repositório do
   app; uma mudança vale nos dois.

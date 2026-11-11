@@ -5,6 +5,7 @@ import {
   waitOnExecutionContext,
 } from "cloudflare:test";
 import { describe, expect, it, vi } from "vitest";
+import { createSession, sha256Hex } from "../src/auth/session";
 import worker from "../src/index";
 
 // Testes que tocam o Durable Object de verdade (SQLite no disco) — mesma
@@ -12,6 +13,42 @@ import worker from "../src/index";
 // do arquivo no Windows antes do cleanup do isolated storage. Passa em CI
 // (Linux/Ubuntu).
 const itDO = env.TEST_IS_WINDOWS === "1" ? it.skip : it;
+
+async function createSubscription(tier: "free" | "pro"): Promise<string> {
+  const userId = crypto.randomUUID();
+  await env.DB.prepare(
+    "INSERT INTO users (id, email, password_hash) VALUES (?, ?, ?)",
+  )
+    .bind(userId, `${userId}@example.com`, "pbkdf2$1$AA==$AA==")
+    .run();
+  await env.DB.prepare(
+    "INSERT INTO subscriptions (id, user_id, tier, status, currency) VALUES (?, ?, ?, 'active', 'BRL')",
+  )
+    .bind(crypto.randomUUID(), userId, tier)
+    .run();
+  return (await createSession(env.DB, userId)).token;
+}
+
+async function createVectoraToken(tier: "free" | "pro"): Promise<string> {
+  const userId = crypto.randomUUID();
+  await env.DB.prepare(
+    "INSERT INTO users (id, email, password_hash) VALUES (?, ?, ?)",
+  )
+    .bind(userId, `${userId}@example.com`, "pbkdf2$1$AA==$AA==")
+    .run();
+  await env.DB.prepare(
+    "INSERT INTO subscriptions (id, user_id, tier, status, currency) VALUES (?, ?, ?, 'active', 'BRL')",
+  )
+    .bind(crypto.randomUUID(), userId, tier)
+    .run();
+  const token = `vectora-${crypto.randomUUID()}`;
+  await env.DB.prepare(
+    "INSERT INTO tokens (id, user_id, token, token_hash) VALUES (?, ?, ?, ?)",
+  )
+    .bind(crypto.randomUUID(), userId, token, await sha256Hex(token))
+    .run();
+  return token;
+}
 
 describe("fetch dispatch by hostname", () => {
   it("routes gateway.vectora.chat to the gateway handler (DO-free /oauth/token endpoint)", async () => {
@@ -30,15 +67,14 @@ describe("fetch dispatch by hostname", () => {
     expect(await res.json()).toEqual({ ok: true });
   });
 
-  // A rota de health-check pública é gateway.vectora.chat/health/{token} —
-  // ela reescreve pra /_health e roteia pro Durable Object internamente.
+  // A consulta da sessão usa um token de Connect e exige a conta Pro associada.
   // {token}.vectora.chat/health/{token} (path testado antes) cai na branch
   // de subdomínio de sessão, cujo dispatcher só reconhece paths de controle
   // reservados (/_health, /_revoke, /_set-secret) COM header interno — sem
   // ele (como aqui, um GET externo comum) trata como request tunelado
   // qualquer e enfileira (202), nunca bate no fast-path de health.
   itDO(
-    "routes gateway.vectora.chat/health/{token} to the gateway Durable Object",
+    "blocks the gateway session health endpoint for an unowned token",
     async () => {
       const ctx = createExecutionContext();
       const req = new Request("https://gateway.vectora.chat/health/abc123", {
@@ -46,9 +82,8 @@ describe("fetch dispatch by hostname", () => {
       });
       const res = await worker.fetch(req, env, ctx);
       await waitOnExecutionContext(ctx);
-      // A DO real recém-criada não tem cliente conectado — 200 com connected:false.
-      expect(res.status).toBe(200);
-      expect(await res.json()).toEqual({ connected: false, queued: 0 });
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual({ error: "pro_required" });
     },
   );
 
@@ -73,6 +108,146 @@ describe("fetch dispatch by hostname", () => {
     await waitOnExecutionContext(ctx);
     expect(res.status).toBe(404);
     expect(await res.text()).toBe("unknown channel");
+  });
+
+  it("requires Pro for customer APIs while leaving health and updates public", async () => {
+    const anonymous = await worker.fetch(
+      new Request("https://services.vectora.company/registry/mcp"),
+      env,
+      createExecutionContext(),
+    );
+    expect(anonymous.status).toBe(401);
+    expect(await anonymous.json()).toEqual({ error: "unauthorized" });
+
+    const freeToken = await createSubscription("free");
+    const free = await worker.fetch(
+      new Request("https://services.vectora.company/registry/mcp", {
+        headers: { Authorization: `Bearer ${freeToken}` },
+      }),
+      env,
+      createExecutionContext(),
+    );
+    expect(free.status).toBe(403);
+    expect(await free.json()).toEqual({ error: "pro_required" });
+
+    const proToken = await createSubscription("pro");
+    const pro = await worker.fetch(
+      new Request("https://services.vectora.company/registry/mcp", {
+        headers: { Authorization: `Bearer ${proToken}` },
+      }),
+      env,
+      createExecutionContext(),
+    );
+    expect(pro.status).toBe(200);
+
+    const health = await worker.fetch(
+      new Request("https://services.vectora.company/health"),
+      env,
+      createExecutionContext(),
+    );
+    expect(health.status).toBe(200);
+    const update = await worker.fetch(
+      new Request(
+        "https://services.vectora.company/download/latest/win-x64.exe",
+      ),
+      env,
+      createExecutionContext(),
+    );
+    expect(update.status).toBe(404);
+    expect(await update.text()).toBe("unknown channel");
+  });
+
+  it("authorizes Vectora tokens on Pro customer APIs", async () => {
+    const freeToken = await createVectoraToken("free");
+    const free = await worker.fetch(
+      new Request("https://services.vectora.company/registry/mcp", {
+        headers: { "X-Vectora-Token": freeToken },
+      }),
+      env,
+      createExecutionContext(),
+    );
+    expect(free.status).toBe(403);
+    expect(await free.json()).toEqual({ error: "pro_required" });
+
+    const freeTelemetry = await worker.fetch(
+      new Request("https://services.vectora.company/telemetry/ingest", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${freeToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          source: "vectora-app",
+          eventType: "startup",
+        }),
+      }),
+      env,
+      createExecutionContext(),
+    );
+    expect(freeTelemetry.status).toBe(403);
+    expect(await freeTelemetry.json()).toEqual({ error: "pro_required" });
+
+    const proToken = await createVectoraToken("pro");
+    const pro = await worker.fetch(
+      new Request("https://services.vectora.company/registry/mcp", {
+        headers: { Authorization: `Bearer ${proToken}` },
+      }),
+      env,
+      createExecutionContext(),
+    );
+    expect(pro.status).toBe(200);
+  });
+
+  it("requires Pro for issue operations while keeping intake assets and waitlist public", async () => {
+    const anonymous = await worker.fetch(
+      new Request("https://services.vectora.company/issues"),
+      env,
+      createExecutionContext(),
+    );
+    expect(anonymous.status).toBe(401);
+
+    const freeToken = await createSubscription("free");
+    const free = await worker.fetch(
+      new Request("https://services.vectora.company/issues", {
+        headers: { Authorization: `Bearer ${freeToken}` },
+      }),
+      env,
+      createExecutionContext(),
+    );
+    expect(free.status).toBe(403);
+    expect(await free.json()).toEqual({ error: "pro_required" });
+
+    const proToken = await createSubscription("pro");
+    const pro = await worker.fetch(
+      new Request("https://services.vectora.company/issues", {
+        headers: { Authorization: `Bearer ${proToken}` },
+      }),
+      env,
+      createExecutionContext(),
+    );
+    expect(pro.status).toBe(200);
+    expect(Array.isArray(await pro.json())).toBe(true);
+
+    const waitlist = await worker.fetch(
+      new Request("https://services.vectora.company/issues/waitlist", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: "person@example.com" }),
+      }),
+      env,
+      createExecutionContext(),
+    );
+    expect(waitlist.status).not.toBe(401);
+    expect(waitlist.status).not.toBe(403);
+
+    const asset = await worker.fetch(
+      new Request(
+        "https://services.vectora.company/issues/files/issues/missing/file.png",
+      ),
+      env,
+      createExecutionContext(),
+    );
+    expect(asset.status).toBe(404);
   });
 
   it("routes any other host to the services app", async () => {

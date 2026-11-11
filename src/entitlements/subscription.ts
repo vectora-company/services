@@ -11,10 +11,7 @@ import type { EntitlementFeature } from "../contracts";
 import { getEntitlement, grantEntitlement } from "./store";
 
 /** Recursos liberados por uma assinatura Pro. */
-export const PRO_FEATURES: readonly EntitlementFeature[] = [
-  "remote_relay",
-  "gha_bot",
-];
+export const PRO_FEATURES: readonly EntitlementFeature[] = ["remote_relay"];
 
 /** Fim de validade de uma assinatura ativa: o encerramento vem da mudança de status. */
 export const OPEN_ENDED = "2099-12-31T00:00:00.000Z";

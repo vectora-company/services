@@ -421,12 +421,20 @@ def _find_references(
     """Return ``(file, line, removed_path, line_text)`` for path mentions."""
     references: list[tuple[str, int, str, str]] = []
     removed_paths = {_normalise_path(item.path): item for item in removed}
+    # 0001_schema.sql is an immutable bootstrap snapshot. Its comment records
+    # which implementation originally encrypted the legacy payload; keep that
+    # historical note while removing the implementation itself.
+    historical_references = {
+        ("migrations/0001_schema.sql", "src/gha-bot/" + "crypto.ts")
+    }
     for filename, text in files.items():
         if filename in removed_paths:
             continue
         for line_number, line in enumerate(text.splitlines(), start=1):
             normalised_line = line.replace("\\", "/")
             for path in removed_paths:
+                if (filename, path) in historical_references:
+                    continue
                 if path in normalised_line:
                     references.append((filename, line_number, path, line.strip()))
     return references

@@ -1,9 +1,7 @@
 /**
  * telemetry/ — ingestão genérica de eventos do backend Python local
- * (crash/uso). Sem auth: Free não tem conta, e o dado aqui não é sensível
- * o bastante pra justificar exigir sessão — mas `source` é restrito a uma
- * allowlist e o payload é limitado por MAX_PAYLOAD_BYTES (mesma variável já
- * usada pelo gateway pra limitar tamanho de request).
+ * (crash/uso). O endpoint passa pelo gate Pro global do Services; `source` é
+ * restrito a uma allowlist e o payload é limitado por MAX_PAYLOAD_BYTES.
  *
  * Sem CORS de propósito: chamada só server-to-server (backend Python local,
  * nunca browser) — mesmo padrão documentado em company/src/lib/services/

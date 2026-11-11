@@ -1,7 +1,7 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it, vi, afterEach } from "vitest";
 import { oauth } from "../../src/oauth/routes";
-import { createSession } from "../../src/auth/session";
+import { createSession, sha256Hex } from "../../src/auth/session";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -21,6 +21,27 @@ async function makeUserWithSession(withToken: boolean) {
     .run();
   const session = await createSession(env.DB, userId);
   return session.token;
+}
+
+async function makeProVectoraToken(tier: "free" | "pro" = "pro") {
+  const userId = crypto.randomUUID();
+  await env.DB.prepare(
+    "INSERT INTO users (id, email, password_hash) VALUES (?, ?, ?)",
+  )
+    .bind(userId, `${userId}@example.com`, "pbkdf2$1$AA==$AA==")
+    .run();
+  await env.DB.prepare(
+    "INSERT INTO subscriptions (id, user_id, tier, status, currency) VALUES (?, ?, ?, 'active', 'BRL')",
+  )
+    .bind(crypto.randomUUID(), userId, tier)
+    .run();
+  const token = `vectora-token-${userId}`;
+  await env.DB.prepare(
+    "INSERT INTO tokens (id, user_id, token, token_hash) VALUES (?, ?, ?, ?)",
+  )
+    .bind(crypto.randomUUID(), userId, token, await sha256Hex(token))
+    .run();
+  return { userId, token };
 }
 
 describe("POST /oauth/device", () => {
@@ -171,13 +192,28 @@ describe("OAuth broker de integrações", () => {
   }
 
   async function startGithub(state: string, runtimeEnv: typeof env) {
+    const { token } = await makeProVectoraToken();
     const response = await oauth.request(
       `/integrations/github/start?state=${state}&return_to=https%3A%2F%2Fabc.vectora.chat%2Fauth%2Fgithub%2Fcallback`,
-      {},
+      { headers: { "X-Vectora-Token": token } },
       runtimeEnv,
     );
     expect(response.status).toBe(302);
   }
+
+  it("exige token de conta e assinatura Pro antes de expor provedores", async () => {
+    const anonymous = await oauth.request("/integrations/providers", {}, env);
+    expect(anonymous.status).toBe(401);
+
+    const { token } = await makeProVectoraToken("free");
+    const free = await oauth.request(
+      "/integrations/providers",
+      { headers: { "X-Vectora-Token": token } },
+      env,
+    );
+    expect(free.status).toBe(403);
+    expect(await free.json()).toEqual({ error: "pro_required" });
+  });
 
   it("rejeita state curto e redirect fora de vectora.chat", async () => {
     const originalId = (env as unknown as Record<string, string | undefined>)
@@ -186,18 +222,19 @@ describe("OAuth broker de integrações", () => {
       env as unknown as Record<string, string | undefined>
     ).GITHUB_OAUTH_CLIENT_SECRET;
     const runtimeEnv = env as unknown as Record<string, string | undefined>;
+    const { token } = await makeProVectoraToken();
     runtimeEnv.GITHUB_OAUTH_CLIENT_ID = "company-client";
     runtimeEnv.GITHUB_OAUTH_CLIENT_SECRET = "company-secret";
     try {
       const short = await oauth.request(
         "/integrations/github/start?state=short&return_to=https%3A%2F%2Fabc.vectora.chat%2Fauth%2Fgithub%2Fcallback",
-        {},
+        { headers: { "X-Vectora-Token": token } },
         env,
       );
       expect(short.status).toBe(400);
       const invalidRedirect = await oauth.request(
         `/integrations/github/start?state=${"a".repeat(32)}&return_to=https%3A%2F%2Fevil.example%2Fcallback`,
-        {},
+        { headers: { "X-Vectora-Token": token } },
         env,
       );
       expect(invalidRedirect.status).toBe(400);
@@ -215,6 +252,53 @@ describe("OAuth broker de integrações", () => {
       env,
     );
     expect(response.status).toBe(401);
+  });
+
+  it("não conclui a autorização OAuth se a assinatura vencer durante o fluxo", async () => {
+    const runtime = makeOAuthResultTestEnv();
+    const runtimeEnv = runtime as unknown as Record<string, string | undefined>;
+    const originalId = runtimeEnv.GITHUB_OAUTH_CLIENT_ID;
+    const originalSecret = runtimeEnv.GITHUB_OAUTH_CLIENT_SECRET;
+    runtimeEnv.GITHUB_OAUTH_CLIENT_ID = "company-client";
+    runtimeEnv.GITHUB_OAUTH_CLIENT_SECRET = "company-secret";
+    try {
+      const { userId, token } = await makeProVectoraToken();
+      const state = "p".repeat(32);
+      const start = await oauth.request(
+        `/integrations/github/start?state=${state}&return_to=https%3A%2F%2Fabc.vectora.chat%2Fauth%2Fgithub%2Fcallback`,
+        { headers: { "X-Vectora-Token": token } },
+        runtime,
+      );
+      expect(start.status).toBe(302);
+      await env.DB.prepare(
+        "UPDATE subscriptions SET tier = 'free' WHERE user_id = ?",
+      )
+        .bind(userId)
+        .run();
+
+      const exchange = vi.fn();
+      vi.stubGlobal("fetch", exchange);
+      const callback = await oauth.request(
+        `/integrations/github/callback?state=${state}&code=authorization-code`,
+        {},
+        runtime,
+      );
+      expect(callback.status).toBe(302);
+      expect(exchange).not.toHaveBeenCalled();
+
+      const result = await oauth.request(
+        `/integrations/github/result/${state}`,
+        { headers: { Authorization: "Bearer test-oauth-secret" } },
+        runtime,
+      );
+      expect(await result.json()).toEqual({
+        provider: "github",
+        error: "pro_required",
+      });
+    } finally {
+      runtimeEnv.GITHUB_OAUTH_CLIENT_ID = originalId;
+      runtimeEnv.GITHUB_OAUTH_CLIENT_SECRET = originalSecret;
+    }
   });
 
   it("finaliza negações, tokens ausentes e falhas de troca como resultados terminais", async () => {

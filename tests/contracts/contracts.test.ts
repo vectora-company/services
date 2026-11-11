@@ -1,20 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
   CONTRACT_VERSIONS,
-  CallbackSchema,
   CommandAckSchema,
   CommandEnvelopeSchema,
   DevicePairingSchema,
   EntitlementSchema,
   EventEnvelopeSchema,
-  JobSchema,
   PrincipalSchema,
   REMOTE_OPERATIONS,
   RemoteSessionSchema,
-  canTransition,
   cursorAction,
   evaluateEntitlement,
-  jobIdempotencyKey,
   negotiateMajor,
   pairingState,
 } from "../../src/contracts";
@@ -29,8 +25,6 @@ describe("fixtures v1 continuam válidos", () => {
     ["comando", CommandEnvelopeSchema, fx.command],
     ["confirmação", CommandAckSchema, fx.ack],
     ["evento", EventEnvelopeSchema, fx.event],
-    ["job", JobSchema, fx.job],
-    ["callback", CallbackSchema, fx.callback],
     ["sessão remota", RemoteSessionSchema, fx.session],
   ])("%s", (_name, schema, payload) => {
     expect(schema.safeParse(payload).success).toBe(true);
@@ -88,46 +82,6 @@ describe("os contratos recusam entrada malformada", () => {
       ).toBe(false);
     }
   });
-
-  it("callback de sucesso exige o texto e o de falha exige o erro", () => {
-    expect(
-      CallbackSchema.safeParse({ ...fx.callback, reviewText: undefined })
-        .success,
-    ).toBe(false);
-    expect(
-      CallbackSchema.safeParse({
-        schemaVersion: 1,
-        jobId: "job_01",
-        status: "failed",
-      }).success,
-    ).toBe(false);
-    expect(
-      CallbackSchema.safeParse({
-        schemaVersion: 1,
-        jobId: "job_01",
-        status: "failed",
-        error: "modelo indisponível",
-      }).success,
-    ).toBe(true);
-  });
-
-  it("texto de revisão acima do limite é recusado", () => {
-    expect(
-      CallbackSchema.safeParse({
-        ...fx.callback,
-        reviewText: "x".repeat(70_000),
-      }).success,
-    ).toBe(false);
-  });
-
-  it("job com tentativas acima do máximo é recusado", () => {
-    expect(
-      JobSchema.safeParse({ ...fx.job, attempts: 4, maxAttempts: 3 }).success,
-    ).toBe(false);
-    expect(JobSchema.safeParse({ ...fx.job, maxAttempts: 0 }).success).toBe(
-      false,
-    );
-  });
 });
 
 describe("negociação de versão", () => {
@@ -174,7 +128,7 @@ describe("evaluateEntitlement", () => {
     ["suspenso", { ...fx.entitlement, status: "suspended" }, "suspended"],
     [
       "recurso diferente",
-      { ...fx.entitlement, feature: "gha_bot" },
+      { ...fx.entitlement, feature: "unknown_feature" },
       "wrong_feature",
     ],
   ])("nega: %s", (_name, ent, reason) => {
@@ -212,81 +166,6 @@ describe("pairingState", () => {
     expect(pairingState(fx.pairing, later)).toBe("expired");
     expect(pairingState(revoked, new Date(fx.NOW))).toBe("revoked");
     expect(pairingState(revoked, later)).toBe("revoked");
-  });
-});
-
-describe("máquina de estados do job", () => {
-  it("permite o caminho feliz e cancelamento ou expiração antes do fim", () => {
-    expect(canTransition("pending", "running")).toBe(true);
-    expect(canTransition("running", "succeeded")).toBe(true);
-    expect(canTransition("running", "failed")).toBe(true);
-    expect(canTransition("pending", "cancelled")).toBe(true);
-    expect(canTransition("running", "cancelled")).toBe(true);
-    expect(canTransition("pending", "expired")).toBe(true);
-  });
-
-  it("estados finais não mudam e não se volta atrás", () => {
-    const all = [
-      "pending",
-      "running",
-      "succeeded",
-      "failed",
-      "cancelled",
-      "expired",
-    ] as const;
-    for (const final of [
-      "succeeded",
-      "failed",
-      "cancelled",
-      "expired",
-    ] as const) {
-      for (const next of all) {
-        expect(canTransition(final, next), `${final}->${next}`).toBe(false);
-      }
-    }
-    expect(canTransition("running", "pending")).toBe(false);
-    expect(canTransition("pending", "succeeded")).toBe(false);
-  });
-});
-
-describe("jobIdempotencyKey", () => {
-  it("é estável e ignora a caixa do repositório e do commit", () => {
-    const a = jobIdempotencyKey({
-      repository: "Vectora-LTDA/Vectora",
-      pullRequest: 12,
-      commitSha: "ABCDEF0",
-    });
-    const b = jobIdempotencyKey({
-      repository: "vectora-ltda/vectora",
-      pullRequest: 12,
-      commitSha: "abcdef0",
-    });
-    expect(a).toBe(b);
-    expect(a).toBe("review:vectora-ltda/vectora:12:abcdef0");
-  });
-
-  it("recusa repositório, PR ou commit inválidos", () => {
-    expect(() =>
-      jobIdempotencyKey({
-        repository: "sem-barra",
-        pullRequest: 1,
-        commitSha: "abc1234",
-      }),
-    ).toThrow();
-    expect(() =>
-      jobIdempotencyKey({
-        repository: "a/b",
-        pullRequest: 0,
-        commitSha: "abc1234",
-      }),
-    ).toThrow();
-    expect(() =>
-      jobIdempotencyKey({
-        repository: "a/b",
-        pullRequest: 1,
-        commitSha: "zzz",
-      }),
-    ).toThrow();
   });
 });
 

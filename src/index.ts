@@ -6,7 +6,7 @@
  *   bidirecional de OAuth/webhooks pro app desktop — ex-relay, renomeado
  *   sem alias de transição por decisão do produto).
  * - Qualquer outro host → um único Hono app com auth/profile/billing/
- *   license/gdpr/api-keys/gha-bot/issues/memory-buckets/registry/telemetry e updates
+ *   license/gdpr/api-keys/issues/memory-buckets/registry/telemetry e updates
  *   (electron-updater + download público, `src/updates/worker.ts`, mesclado
  *   na raiz via `.route("/", ...)`) — sem domínio dedicado.
  *
@@ -32,7 +32,6 @@ import { oauth } from "./oauth/routes";
 import { gdpr, enqueueExpiredUserDeletions } from "./gdpr/routes";
 import { expireGiftSubscriptions } from "./billing/routes";
 import { apiKeys } from "./api-keys/routes";
-import { ghaBot } from "./gha-bot/routes";
 import { issues, reconcilePendingIssueResponses } from "./issues/routes";
 import { ragLibrary } from "./memory-buckets/routes";
 import { registry } from "./registry/routes";
@@ -46,6 +45,8 @@ import { organizations } from "./organizations/routes";
 import { handleQueue } from "./queue-consumer";
 import type { Env } from "./gateway/types";
 import { OAuthResult } from "./oauth/oauth-result";
+import { hasProSubscription } from "./billing/access";
+import { requireUserId } from "./auth/routes";
 
 export { GatewaySession, OAuthResult };
 
@@ -56,6 +57,59 @@ function isGatewayHost(hostname: string): boolean {
 }
 
 const servicesApp = new Hono<{ Bindings: Env }>();
+
+const FREE_SERVICE_PREFIXES = [
+  "/auth",
+  "/billing",
+  "/license",
+  "/gdpr",
+  "/updates",
+  "/download",
+  "/admin",
+];
+
+function isOAuthBrokerRoute(path: string): boolean {
+  return (
+    path === "/oauth/integrations/providers" ||
+    /^\/oauth\/integrations\/(github|gitlab|google)\/(start|callback)$/.test(
+      path,
+    ) ||
+    /^\/oauth\/integrations\/(github|gitlab|google)\/result\/[A-Za-z0-9_-]{32,128}$/.test(
+      path,
+    )
+  );
+}
+
+function isPublicIssueAssetOrWaitlist(method: string, path: string): boolean {
+  return (
+    (method === "GET" && path.startsWith("/issues/files/")) ||
+    (method === "POST" && path === "/issues/waitlist")
+  );
+}
+
+servicesApp.use("*", async (c, next) => {
+  const path = c.req.path;
+  if (
+    path === "/health" ||
+    path === "/issues/github/webhook" ||
+    path === "/telemetry/update-result" ||
+    isPublicIssueAssetOrWaitlist(c.req.method, path) ||
+    isOAuthBrokerRoute(path) ||
+    FREE_SERVICE_PREFIXES.some(
+      (prefix) => path === prefix || path.startsWith(`${prefix}/`),
+    )
+  ) {
+    return next();
+  }
+
+  const userId = await requireUserId(c);
+  if (!userId) return c.json({ error: "unauthorized" }, 401);
+  if (!(await hasProSubscription(c.env.DB, userId))) {
+    return c.json({ error: "pro_required" }, 403);
+  }
+  return next();
+});
+
 servicesApp.route("/auth", auth);
 servicesApp.route("/admin", admin);
 servicesApp.route("/entitlements", entitlements);
@@ -66,7 +120,6 @@ servicesApp.route("/license", license);
 servicesApp.route("/oauth", oauth);
 servicesApp.route("/gdpr", gdpr);
 servicesApp.route("/api-keys", apiKeys);
-servicesApp.route("/gha-bot", ghaBot);
 servicesApp.route("/issues", issues);
 servicesApp.route("/memory-buckets", ragLibrary);
 // Compatibilidade com URLs persistidas antes da renomeação de rag-library.
