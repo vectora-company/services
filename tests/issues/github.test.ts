@@ -19,7 +19,7 @@ describe("GitHub comments pagination", () => {
     await expect(
       listComments(
         { ...env, GITHUB_TOKEN: "test-token" },
-        "vectora-ltda/vectora-issues",
+        "vectora-company/vectora-issues",
         42,
       ),
     ).rejects.toMatchObject({
@@ -57,7 +57,7 @@ describe("GitHub comments pagination", () => {
 
     const comments = await listComments(
       { ...env, GITHUB_TOKEN: "test-token" },
-      "vectora-ltda/vectora-issues",
+      "vectora-company/vectora-issues",
       42,
     );
 
@@ -100,7 +100,7 @@ describe("GitHub issue marker pagination", () => {
 
     const candidates = await findIssueByMarker(
       { ...env, GITHUB_TOKEN: "test-token" },
-      "vectora-ltda/vectora-issues",
+      "vectora-company/vectora-issues",
       "vectora-company-issue:issue-large",
       "vectora-bot",
     );
@@ -145,7 +145,7 @@ describe("GitHub issue marker pagination", () => {
 
     const candidates = await findIssueByMarker(
       { ...env, GITHUB_TOKEN: "test-token" },
-      "vectora-ltda/vectora-issues",
+      "vectora-company/vectora-issues",
       "vectora-company-issue:issue-1",
       "vectora-bot",
     );
@@ -174,7 +174,7 @@ describe("GitHub issue marker pagination", () => {
     await expect(
       findIssueByMarker(
         { ...env, GITHUB_TOKEN: "test-token" },
-        "vectora-ltda/vectora-issues",
+        "vectora-company/vectora-issues",
         "vectora-company-issue:retry",
         "vectora-bot",
       ),
@@ -192,7 +192,7 @@ describe("GitHub issue marker pagination", () => {
       findIssueByMarker(githubEnv, "", "marker"),
     ).rejects.toMatchObject({ status: 400, message: "github_repo_invalid" });
     await expect(
-      findIssueByMarker(githubEnv, "vectora-ltda/vectora", ""),
+      findIssueByMarker(githubEnv, "vectora-company/vectora", ""),
     ).rejects.toMatchObject({ status: 400, message: "github_marker_invalid" });
     expect(request).not.toHaveBeenCalled();
   });

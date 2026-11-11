@@ -57,10 +57,10 @@ export interface Env {
   GITHUB_ISSUES_TOKEN?: string;
   /** HMAC secret configured on the public intake repository webhook. */
   GITHUB_ISSUES_WEBHOOK_SECRET?: string;
-  /** Defaults to vectora-ltda/vectora-issues. */
+  /** Defaults to vectora-company/vectora-issues. */
   GITHUB_ISSUES_REPO?: string;
   GITHUB_ISSUES_BOT_LOGIN?: string;
-  /** Defaults to vectora-ltda/vectora. */
+  /** Defaults to vectora-company/vectora. */
   GITHUB_CORE_REPO?: string;
   /** Comma-separated GitHub logins allowed to approve intake issues. */
   GITHUB_ISSUES_APPROVERS?: string;
