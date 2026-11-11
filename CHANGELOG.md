@@ -1,3 +1,13 @@
+## [0.1.2] (2026-11-11)
+
+Esta seção reúne as alterações publicadas nesta versão.
+
+### Features
+
+Os recursos incluídos nesta versão são listados abaixo.
+
+- feat: remove integração antiga e aplicar entitlement Pro (#38)
+
 ## [0.1.1] (2026-11-06)
 
 Esta seção reúne as alterações publicadas nesta versão.
