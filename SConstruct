@@ -18,8 +18,8 @@ Uso (PowerShell / cmd, a partir da raiz do repositório):
     scons clean         → remove outputs de build e cobertura
 
 Pré-requisitos: uv, pnpm e wrangler (instalado pelo pnpm ou no PATH).
-`scons prod` exige `wrangler` autenticado na Cloudflare. O deploy automático da
-`master` roda por `.github/workflows/services.yml`; este alvo é o equivalente
+`scons prod` exige `wrangler` autenticado na Cloudflare. O deploy automático das branches
+`master` e `main` roda por `.github/workflows/services.yml`; este alvo é o equivalente
 local, para quando o deploy precisa sair da máquina.
 """
 
@@ -626,7 +626,7 @@ def _action_help(target, source, env):
 
   Produto final
     scons prod             deploy de produção do Worker: schema e migrations do D1,
-                           depois `wrangler deploy` (o deploy automático da master
+                           depois `wrangler deploy` (o deploy automático das branches master/main
                            roda por .github/workflows/services.yml)
 
   Qualidade

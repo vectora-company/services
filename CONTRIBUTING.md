@@ -1,8 +1,6 @@
 # Contribuindo com o Vectora Services
 
-Este arquivo reúne o setup local e as regras de branches, milestones e
-releases. Detalhes operacionais de produção ficam em
-[`.github/DEPLOYMENT.md`](.github/DEPLOYMENT.md).
+Este arquivo reúne o setup local e o fluxo de contribuição. Detalhes operacionais de produção ficam em [`.github/DEPLOYMENT.md`](.github/DEPLOYMENT.md).
 
 ## Setup
 
@@ -28,30 +26,19 @@ O Worker roda localmente com `pnpm exec wrangler dev`.
 
 Abra uma issue, crie uma branch (`feat/`, `fix/`, `chore/`...) e envie o PR.
 O título do PR segue Conventional Commits (`feat: ...`, `fix: ...`,
-`docs: ...`); ele vira o commit de squash e alimenta o versionamento e o
-changelog.
+`docs: ...`) e deve descrever a mudança.
 
-## Linhas de release
+## CI e deploy
 
-As linhas ativas estão em `.github/release-lines.json`: `master` é a linha de
-manutenção (milestone `0.1.x`) e `release/0.2` é a linha de desenvolvimento
-(milestone `0.2`). Escolha a milestone antes da aprovação: o workflow
-`PR Release Milestone` verifica a combinação entre base, milestone e tipo de
-mudança e bloqueia as incompatíveis.
+O workflow `Services` valida cada PR. Após merge em `master` ou `main`, o mesmo
+workflow executa `scons prod`: valida o estado legado do D1, aplica o schema
+quando necessário, aplica migrations versionadas e só então publica o Worker.
+O deploy exige `CLOUDFLARE_API_TOKEN` e `CLOUDFLARE_ACCOUNT_ID` no Environment
+`Production`; se faltar uma credencial, o job falha explicitamente.
 
-Uma correção aplicada em `master` é propagada para a linha de desenvolvimento
-pelo workflow `Sync stable fixes to active minor`.
-
-## Releases
-
-O workflow `Release Please` abre o PR `chore(master): release X.Y.Z` com o
-changelog e os arquivos de versão listados em `version_files`. Ao mesclá-lo, o
-workflow `Services` publica o Worker (schema e migrations do D1 primeiro) e,
-só depois do deploy bem-sucedido, cria a tag e a GitHub Release. A tag
-reinicia o ciclo e rotaciona as linhas de release.
+Não há milestones nem automação de Release Please. A publicação acompanha cada
+merge aprovado na branch principal; tags e releases são operações separadas.
 
 ## Tooling compartilhado
 
-`utils/release.py` e `utils/checks.py` (com os testes) são os mesmos do
-repositório do app. Uma correção feita aqui deve ser aplicada lá também, para
-os dois continuarem idênticos.
+`utils/checks.py` e os testes verificam os contratos deste repositório. Não presuma que tooling de release de outro produto também exista aqui.
