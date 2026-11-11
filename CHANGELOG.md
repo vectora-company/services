@@ -1,3 +1,9 @@
+# Changelog
+
+## Alterações não publicadas
+
+- ci: valida PRs sem milestones e publica automaticamente o Worker após merge em `master`/`main`, aplicando migrations D1 antes do deploy
+
 ## [0.1.1] (2026-11-06)
 
 Esta seção reúne as alterações publicadas nesta versão.
@@ -7,8 +13,6 @@ Esta seção reúne as alterações publicadas nesta versão.
 As correções incluídas nesta versão são listadas abaixo.
 
 - fix(ci): ler a data de tags anotadas como número único no Release Please (#34)
-
-# Changelog
 
 ## [0.1.0] (2026-11-06)
 

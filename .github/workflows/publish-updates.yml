@@ -6,7 +6,7 @@ name: Publish updates
 # `repository_dispatch` do tipo `app-release` e `client_payload.release_tag`.
 #
 # O canal vem de `client_payload.channel` / do input `channel`; sem ele, é
-# derivado da versão por `utils/release.py update-channel`.
+# derivado da versão por `utils/update_channel.py`.
 
 on:
   workflow_dispatch:
@@ -73,7 +73,7 @@ jobs:
           version="${TAG#v}"
           channel="$REQUESTED_CHANNEL"
           if [[ -z "$channel" ]]; then
-            channel="$(uv run python utils/release.py update-channel "$version")"
+            channel="$(uv run python utils/update_channel.py "$version")"
           fi
           if [[ ! "$channel" =~ ^[a-z][a-z0-9-]*$ ]]; then
             echo "::error::Canal inválido: '$channel'" >&2

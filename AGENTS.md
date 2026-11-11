@@ -77,7 +77,7 @@ uv run ruff check utils          # lint do tooling
 - Conventional Commits; o título do PR vira o commit de squash.
 - Título e corpo do PR não citam ferramentas de IA nem etapas de planejamento
   (`Sprint`, `Bloco`, `Fase`); o workflow `PR Checks` rejeita.
-- A milestone do PR precisa casar com a base (`.github/release-lines.json`).
+- Não há gate de milestone ou Release Please. PRs passam por CI; merges em `master`/`main` disparam deploy de produção após os testes.
 
 ## Antes de qualquer commit
 
