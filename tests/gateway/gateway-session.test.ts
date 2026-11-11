@@ -1,17 +1,47 @@
 import { describe, it, expect } from "vitest";
 import { env, SELF } from "cloudflare:test";
+import { sha256Hex } from "../../src/auth/session";
+
+async function makeProVectoraToken(): Promise<string> {
+  const userId = crypto.randomUUID();
+  await env.DB.prepare(
+    "INSERT INTO users (id, email, password_hash) VALUES (?, ?, ?)",
+  )
+    .bind(userId, `${userId}@example.com`, "pbkdf2$1$AA==$AA==")
+    .run();
+  await env.DB.prepare(
+    "INSERT INTO subscriptions (id, user_id, tier, status, currency) VALUES (?, ?, 'pro', 'active', 'BRL')",
+  )
+    .bind(crypto.randomUUID(), userId)
+    .run();
+  const token = `vectora-token-${userId}`;
+  await env.DB.prepare(
+    "INSERT INTO tokens (id, user_id, token, token_hash) VALUES (?, ?, ?, ?)",
+  )
+    .bind(crypto.randomUUID(), userId, token, await sha256Hex(token))
+    .run();
+  return token;
+}
+
+async function register(
+  fingerprint: string,
+  vectora_token?: string,
+): Promise<Response> {
+  vectora_token ??= await makeProVectoraToken();
+  return SELF.fetch("https://gateway.vectora.chat/register", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${env.VECTORA_APP_SECRET}`,
+    },
+    body: JSON.stringify({ fingerprint, vectora_token }),
+  });
+}
 
 // Testes que só passam pelo Worker (sem tocar Durable Object) — rodam em todos OS.
 describe("POST /register", () => {
   it("retorna token e subdomínio pra request autenticado com VECTORA_APP_SECRET", async () => {
-    const res = await SELF.fetch("https://gateway.vectora.chat/register", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${env.VECTORA_APP_SECRET}`,
-      },
-      body: JSON.stringify({ fingerprint: "fp-test" }),
-    });
+    const res = await register("fp-test");
     expect(res.status).toBe(200);
     const data = (await res.json()) as {
       token: string;
@@ -49,17 +79,8 @@ describe("POST /register", () => {
   });
 
   it("duas instalações diferentes com o MESMO VECTORA_APP_SECRET fixo autenticam (prova o fix da rodada anterior — JWT por-instalação nunca batia com um secret único)", async () => {
-    const auth = { Authorization: `Bearer ${env.VECTORA_APP_SECRET}` };
-    const first = await SELF.fetch("https://gateway.vectora.chat/register", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...auth },
-      body: JSON.stringify({ fingerprint: "fp-installation-1" }),
-    });
-    const second = await SELF.fetch("https://gateway.vectora.chat/register", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...auth },
-      body: JSON.stringify({ fingerprint: "fp-installation-2" }),
-    });
+    const first = await register("fp-installation-1");
+    const second = await register("fp-installation-2");
     expect(first.status).toBe(200);
     expect(second.status).toBe(200);
   });
@@ -83,7 +104,7 @@ describe("POST /register", () => {
         "Content-Type": "application/json",
         Authorization: `Bearer ${env.VECTORA_APP_SECRET}`,
       },
-      body: JSON.stringify({}),
+      body: JSON.stringify({ vectora_token: await makeProVectoraToken() }),
     });
     expect(res.status).toBe(400);
   });
@@ -203,19 +224,28 @@ describe("POST /oauth/token (device flow store)", () => {
 const itDO = env.TEST_IS_WINDOWS === "1" ? it.skip : it;
 
 describe("GET /health/{token}", () => {
-  itDO("retorna connected=false para token sem WebSocket ativo", async () => {
-    const res = await SELF.fetch("https://gateway.vectora.chat/health/abc123");
-    expect(res.status).toBe(200);
-    const data = (await res.json()) as { connected: boolean; queued: number };
-    expect(data.connected).toBe(false);
-    expect(data.queued).toBe(0);
-  });
+  itDO(
+    "exige acesso Pro e retorna connected=false para sessão registrada",
+    async () => {
+      const registration = await register("fp-health-pro");
+      const { token } = (await registration.json()) as { token: string };
+      const res = await SELF.fetch(
+        `https://gateway.vectora.chat/health/${token}`,
+      );
+      expect(res.status).toBe(200);
+      const data = (await res.json()) as { connected: boolean; queued: number };
+      expect(data.connected).toBe(false);
+      expect(data.queued).toBe(0);
+    },
+  );
 });
 
 describe("DELETE /gateway/session/{token}", () => {
   itDO("retorna 200 ao revogar token existente", async () => {
+    const registration = await register("fp-revoke-pro");
+    const { token } = (await registration.json()) as { token: string };
     const res = await SELF.fetch(
-      "https://gateway.vectora.chat/gateway/session/abc123",
+      `https://gateway.vectora.chat/gateway/session/${token}`,
       {
         method: "DELETE",
       },
@@ -228,8 +258,10 @@ describe("webhook via subdomínio (Durable Object)", () => {
   itDO(
     "retorna 202 quando backend está offline (sem WebSocket ativo)",
     async () => {
+      const registration = await register("fp-webhook-pro");
+      const { token } = (await registration.json()) as { token: string };
       const res = await SELF.fetch(
-        "https://abc123.vectora.chat/webhooks/github",
+        `https://${token}.vectora.chat/webhooks/github`,
         {
           method: "POST",
           headers: {
@@ -248,7 +280,9 @@ describe("achado de segurança: rotas de controle (_health/_revoke) não são al
   itDO(
     "GET direto em {token}.vectora.chat/_health não devolve o JSON de status — cai como request tunelado comum (202, sem client conectado)",
     async () => {
-      const res = await SELF.fetch("https://abc123.vectora.chat/_health");
+      const registration = await register("fp-health-private");
+      const { token } = (await registration.json()) as { token: string };
+      const res = await SELF.fetch(`https://${token}.vectora.chat/_health`);
       expect(res.status).toBe(202);
     },
   );
@@ -256,7 +290,9 @@ describe("achado de segurança: rotas de controle (_health/_revoke) não são al
   itDO(
     "DELETE direto em {token}.vectora.chat/_revoke não revoga a sessão — cai como request tunelado comum",
     async () => {
-      const res = await SELF.fetch("https://abc123.vectora.chat/_revoke", {
+      const registration = await register("fp-revoke-private");
+      const { token } = (await registration.json()) as { token: string };
+      const res = await SELF.fetch(`https://${token}.vectora.chat/_revoke`, {
         method: "DELETE",
       });
       // Nunca o 200 estruturado de handleRevoke — sem client conectado,
@@ -268,8 +304,10 @@ describe("achado de segurança: rotas de controle (_health/_revoke) não são al
   itDO(
     "a rota oficial gateway.vectora.chat/health/{token} continua funcionando normalmente",
     async () => {
+      const registration = await register("fp-health-official");
+      const { token } = (await registration.json()) as { token: string };
       const res = await SELF.fetch(
-        "https://gateway.vectora.chat/health/abc123",
+        `https://gateway.vectora.chat/health/${token}`,
       );
       expect(res.status).toBe(200);
       const data = (await res.json()) as { connected: boolean };
@@ -282,18 +320,8 @@ describe("achado de segurança: WebSocket exige o connector_secret quando um já
   itDO(
     "abrir /ws/{token} sem Authorization, depois de /register já ter emitido um secret → 401",
     async () => {
-      const register = await SELF.fetch(
-        "https://gateway.vectora.chat/register",
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${env.VECTORA_APP_SECRET}`,
-          },
-          body: JSON.stringify({ fingerprint: "fp-ws-sem-secret" }),
-        },
-      );
-      const { token } = (await register.json()) as { token: string };
+      const registration = await register("fp-ws-sem-secret");
+      const { token } = (await registration.json()) as { token: string };
 
       const res = await SELF.fetch(`https://gateway.vectora.chat/ws/${token}`, {
         headers: { Upgrade: "websocket" },
@@ -303,15 +331,8 @@ describe("achado de segurança: WebSocket exige o connector_secret quando um já
   );
 
   itDO("abrir /ws/{token} com Authorization errado → 401", async () => {
-    const register = await SELF.fetch("https://gateway.vectora.chat/register", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${env.VECTORA_APP_SECRET}`,
-      },
-      body: JSON.stringify({ fingerprint: "fp-ws-secret-errado" }),
-    });
-    const { token } = (await register.json()) as { token: string };
+    const registration = await register("fp-ws-secret-errado");
+    const { token } = (await registration.json()) as { token: string };
 
     const res = await SELF.fetch(`https://gateway.vectora.chat/ws/${token}`, {
       headers: {
@@ -325,18 +346,8 @@ describe("achado de segurança: WebSocket exige o connector_secret quando um já
   itDO(
     "abrir /ws/{token} com o connector_secret certo → aceita o upgrade (par de acerto)",
     async () => {
-      const register = await SELF.fetch(
-        "https://gateway.vectora.chat/register",
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${env.VECTORA_APP_SECRET}`,
-          },
-          body: JSON.stringify({ fingerprint: "fp-ws-secret-certo" }),
-        },
-      );
-      const { token, connector_secret } = (await register.json()) as {
+      const registration = await register("fp-ws-secret-certo");
+      const { token, connector_secret } = (await registration.json()) as {
         token: string;
         connector_secret: string;
       };
@@ -358,7 +369,7 @@ describe("achado de segurança: WebSocket exige o connector_secret quando um já
         "https://gateway.vectora.chat/ws/token-nunca-registrado",
         { headers: { Upgrade: "websocket" } },
       );
-      expect(res.status).toBe(401);
+      expect(res.status).toBe(403);
     },
   );
 
@@ -374,24 +385,15 @@ describe("achado de segurança: WebSocket exige o connector_secret quando um já
           },
         },
       );
-      expect(res.status).toBe(401);
+      expect(res.status).toBe(403);
     },
   );
 
   itDO(
     "trocar o secret via novo /register fecha a conexão WS ativa (secret comprometido não continua autenticado)",
     async () => {
-      const register1 = await SELF.fetch(
-        "https://gateway.vectora.chat/register",
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${env.VECTORA_APP_SECRET}`,
-          },
-          body: JSON.stringify({ fingerprint: "fp-rotacao-secret" }),
-        },
-      );
+      const vectoraToken = await makeProVectoraToken();
+      const register1 = await register("fp-rotacao-secret", vectoraToken);
       const { token, connector_secret: secret1 } = (await register1.json()) as {
         token: string;
         connector_secret: string;
@@ -408,17 +410,7 @@ describe("achado de segurança: WebSocket exige o connector_secret quando um já
       });
 
       // Novo /register — mesmo fingerprint (token determinístico), secret NOVO.
-      const register2 = await SELF.fetch(
-        "https://gateway.vectora.chat/register",
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${env.VECTORA_APP_SECRET}`,
-          },
-          body: JSON.stringify({ fingerprint: "fp-rotacao-secret" }),
-        },
-      );
+      const register2 = await register("fp-rotacao-secret", vectoraToken);
       const { connector_secret: secret2 } = (await register2.json()) as {
         connector_secret: string;
       };

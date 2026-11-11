@@ -5,9 +5,27 @@ import {
 } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import worker from "../src/index";
+import { createSession } from "../src/auth/session";
+import { registry } from "../src/registry/routes";
+
+async function proAuthorization(): Promise<string> {
+  const userId = crypto.randomUUID();
+  await env.DB.prepare(
+    "INSERT INTO users (id, email, password_hash) VALUES (?, ?, ?)",
+  )
+    .bind(userId, `${userId}@example.com`, "pbkdf2$1$AA==$AA==")
+    .run();
+  await env.DB.prepare(
+    "INSERT INTO subscriptions (id, user_id, tier, status, currency) VALUES (?, ?, 'pro', 'active', 'BRL')",
+  )
+    .bind(crypto.randomUUID(), userId)
+    .run();
+  return (await createSession(env.DB, userId)).token;
+}
 
 describe("registry — catálogos reais de MCP/Skills (D1)", () => {
   it("GET /registry/mcp expõe somente entradas sincronizadas do registry oficial", async () => {
+    const token = await proAuthorization();
     await env.DB.prepare(
       `INSERT INTO mcp_catalog
         (id, name, description, install_cmd, category, catalog_source, stars_count, downloads_count)
@@ -17,7 +35,9 @@ describe("registry — catálogos reais de MCP/Skills (D1)", () => {
         ('legacy-ytdl', 'Legacy YTDL', 'd', 'npx legacy', 'community', 'github', 999, 999)`,
     ).run();
     const ctx = createExecutionContext();
-    const req = new Request("https://services.vectora.company/registry/mcp");
+    const req = new Request("https://services.vectora.company/registry/mcp", {
+      headers: { Authorization: `Bearer ${token}` },
+    });
     const res = await worker.fetch(req, env, ctx);
     await waitOnExecutionContext(ctx);
 
@@ -35,8 +55,14 @@ describe("registry — catálogos reais de MCP/Skills (D1)", () => {
   });
 
   it("GET /registry/skills devolve um catálogo sem seed legado", async () => {
+    const token = await proAuthorization();
     const ctx = createExecutionContext();
-    const req = new Request("https://services.vectora.company/registry/skills");
+    const req = new Request(
+      "https://services.vectora.company/registry/skills",
+      {
+        headers: { Authorization: `Bearer ${token}` },
+      },
+    );
     const res = await worker.fetch(req, env, ctx);
     await waitOnExecutionContext(ctx);
 
@@ -46,6 +72,7 @@ describe("registry — catálogos reais de MCP/Skills (D1)", () => {
   });
 
   it("GET /registry/mcp traduz falha do backend em erro 503", async () => {
+    const ctx = createExecutionContext();
     const failingEnv = {
       ...env,
       DB: {
@@ -54,12 +81,7 @@ describe("registry — catálogos reais de MCP/Skills (D1)", () => {
         },
       },
     } as unknown as typeof env;
-    const ctx = createExecutionContext();
-    const res = await worker.fetch(
-      new Request("https://services.vectora.company/registry/mcp"),
-      failingEnv,
-      ctx,
-    );
+    const res = await registry.request("/mcp", {}, failingEnv);
     await waitOnExecutionContext(ctx);
 
     expect(res.status).toBe(503);
@@ -67,9 +89,11 @@ describe("registry — catálogos reais de MCP/Skills (D1)", () => {
   });
 
   it("GET /registry/extensions continua placeholder (fora de escopo — SDK de extensões não existe)", async () => {
+    const token = await proAuthorization();
     const ctx = createExecutionContext();
     const req = new Request(
       "https://services.vectora.company/registry/extensions",
+      { headers: { Authorization: `Bearer ${token}` } },
     );
     const res = await worker.fetch(req, env, ctx);
     await waitOnExecutionContext(ctx);

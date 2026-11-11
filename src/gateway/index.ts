@@ -6,6 +6,7 @@ import {
 } from "./auth";
 import { GatewaySession } from "./gateway-session";
 import type { Env, RegisterRequest, RegisterResponse } from "./types";
+import { proUserIdForToken } from "../billing/access";
 
 export { GatewaySession };
 
@@ -26,6 +27,10 @@ const gatewayHandler = {
     // Endpoints do gateway em gateway.vectora.chat
     if (request.method === "POST" && url.pathname === "/register") {
       return handleRegister(request, env);
+    }
+
+    if (request.method === "POST" && url.pathname === "/authorize") {
+      return handleAuthorize(request, env);
     }
 
     if (url.pathname.startsWith("/ws/")) {
@@ -96,8 +101,7 @@ function requireAppSecret(request: Request, env: Env): boolean {
 }
 
 /** Header só o próprio Worker sabe montar — usado nas chamadas internas
- * pra `GatewaySession` (`/_health`, `/_revoke`, `/_set-secret`,
- * `/_dispatch-job`) pra provar que não vieram de um client externo
+ * pra `GatewaySession` (`/_health`, `/_revoke`, `/_set-secret`) para provar que não vieram de um client externo
  * batendo direto no subdomínio (ver `GatewaySession::isInternalCall`).
  * Secret dedicado (`GATEWAY_INTERNAL_SECRET`),
  * não `VECTORA_APP_SECRET` — este último é distribuído a toda instalação do
@@ -130,14 +134,21 @@ async function handleRegister(request: Request, env: Env): Promise<Response> {
     return new Response("Bad Request", { status: 400 });
   }
 
-  if (!body.fingerprint) {
-    return new Response("Bad Request — fingerprint required", {
-      status: 400,
-    });
+  if (!body.fingerprint || !body.vectora_token) {
+    return new Response(
+      "Bad Request — fingerprint and Vectora token required",
+      {
+        status: 400,
+      },
+    );
   }
 
+  const accountId = await proUserIdForToken(env, body.vectora_token);
+  if (!accountId)
+    return Response.json({ error: "pro_required" }, { status: 403 });
+
   const token = await generateGatewayToken(
-    body.fingerprint,
+    `${accountId}:${body.fingerprint}`,
     env.GATEWAY_HMAC_SECRET,
   );
 
@@ -164,6 +175,13 @@ async function handleRegister(request: Request, env: Env): Promise<Response> {
   if (!setSecretResp.ok) {
     return new Response("Internal Error", { status: 500 });
   }
+  const setOwnerResp = await setSessionOwner(
+    token,
+    accountId,
+    env,
+    request.url,
+  );
+  if (!setOwnerResp.ok) return new Response("Internal Error", { status: 500 });
 
   const response: RegisterResponse = {
     token,
@@ -173,6 +191,63 @@ async function handleRegister(request: Request, env: Env): Promise<Response> {
   };
 
   return Response.json(response);
+}
+
+async function handleAuthorize(request: Request, env: Env): Promise<Response> {
+  if (!requireAppSecret(request, env))
+    return new Response("Unauthorized", { status: 401 });
+
+  let body: RegisterRequest & { token?: string };
+  try {
+    body = (await request.json()) as RegisterRequest & { token?: string };
+  } catch {
+    return new Response("Bad Request", { status: 400 });
+  }
+  if (!body.fingerprint || !body.vectora_token || !body.token) {
+    return new Response("Bad Request", { status: 400 });
+  }
+
+  const accountId = await proUserIdForToken(env, body.vectora_token);
+  if (!accountId)
+    return Response.json({ error: "pro_required" }, { status: 403 });
+  const expectedToken = await generateGatewayToken(
+    `${accountId}:${body.fingerprint}`,
+    env.GATEWAY_HMAC_SECRET,
+  );
+  if (!timingSafeEqual(body.token, expectedToken)) {
+    return Response.json({ error: "registration_required" }, { status: 409 });
+  }
+
+  const response = await setSessionOwner(
+    body.token,
+    accountId,
+    env,
+    request.url,
+  );
+  return response.ok
+    ? Response.json({ ok: true })
+    : new Response("Internal Error", { status: 500 });
+}
+
+function setSessionOwner(
+  token: string,
+  accountId: string,
+  env: Env,
+  requestUrl: string,
+): Promise<Response> {
+  return routeToSession(
+    new Request(`https://${GATEWAY_HOST}/_set-owner`, {
+      method: "POST",
+      headers: {
+        ...internalHeaders(env),
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ accountId }),
+    }),
+    token,
+    env,
+    new URL(requestUrl),
+  );
 }
 
 const OAUTH_TTL_SECONDS = 300; // 5 min
@@ -235,52 +310,4 @@ function routeToSession(
   const id = env.GATEWAY_SESSION.idFromName(token);
   const stub = env.GATEWAY_SESSION.get(id);
   return stub.fetch(request);
-}
-
-/** Consultado por gha-bot/routes.ts (GET /gha-bot/config) pra só oferecer
- * o modo self-hosted quando a instância do usuário está de fato
- * conectada — chamada em-processo (DO stub), sem hop de rede real. */
-export async function checkGatewayHealth(
-  env: Env,
-  token: string,
-): Promise<{ connected: boolean }> {
-  const res = await routeToSession(
-    new Request(`https://${GATEWAY_HOST}/_health`, {
-      method: "GET",
-      headers: internalHeaders(env),
-    }),
-    token,
-    env,
-    new URL(`https://${GATEWAY_HOST}/_health`),
-  );
-  if (!res.ok) return { connected: false };
-  return res.json();
-}
-
-/** Despacha um review_job fire-and-forget pro backend Python do usuário —
- * ver docstring de `GatewayMessage["review_job"]` (types.ts) pro porquê
- * de não esperar `type:"response"` como as requests HTTP comuns do
- * túnel. Chamado por gha-bot/routes.ts (POST /gha-bot/review). */
-export async function dispatchReviewJob(
-  env: Env,
-  token: string,
-  payload: {
-    job_id: string;
-    diff: string;
-    metadata: Record<string, string>;
-    callback_secret: string;
-  },
-): Promise<{ delivered: boolean }> {
-  const res = await routeToSession(
-    new Request(`https://${GATEWAY_HOST}/_dispatch-job`, {
-      method: "POST",
-      headers: { ...internalHeaders(env), "Content-Type": "application/json" },
-      body: JSON.stringify({ type: "review_job", ...payload }),
-    }),
-    token,
-    env,
-    new URL(`https://${GATEWAY_HOST}/_dispatch-job`),
-  );
-  if (!res.ok) return { delivered: false };
-  return res.json();
 }

@@ -5,6 +5,7 @@ import type {
   ClientMessage,
 } from "./types";
 import { timingSafeEqual, hashConnectorSecret } from "./auth";
+import { hasProSubscription } from "../billing/access";
 
 const QUEUE_TTL_DEFAULT = 600_000; // 10 min
 // 30s é por design pra request/response HTTP síncrono (callback OAuth, etc)
@@ -28,6 +29,7 @@ export class GatewaySession implements DurableObject {
   private pingTimer: ReturnType<typeof setInterval> | null = null;
   private readonly ttlMs: number;
   private secretHash: string | null = null;
+  private accountId: string | null = null;
 
   constructor(
     private readonly state: DurableObjectState,
@@ -39,20 +41,19 @@ export class GatewaySession implements DurableObject {
         (await this.state.storage.get<QueuedRequest[]>("queue")) ?? [];
       this.secretHash =
         (await this.state.storage.get<string>("secretHash")) ?? null;
+      this.accountId =
+        (await this.state.storage.get<string>("accountId")) ?? null;
     });
   }
 
-  /** Só o path do túnel: `/_health`, `/_revoke`, `/_set-secret` e
-   * `/_dispatch-job` são operações de controle internas, chamadas
+  /** Só o path do túnel: `/_health`, `/_revoke` e `/_set-secret` são operações de controle internas, chamadas
    * exclusivamente pelo Worker (nunca por um client externo) — mas como
    * esta DO recebe QUALQUER request roteada pelo subdomínio
    * `{token}.vectora.chat/*` sem distinguir a origem, um path reservado
    * sozinho não bastava: um atacante que soubesse/adivinhasse o token
    * podia chamar `{token}.vectora.chat/_revoke` direto e derrubar a
    * sessão de outro usuário, `/_health` pra sondar se alguém está
-   * conectado, ou `/_dispatch-job` pra mandar um "review_job" com
-   * diff/metadata arbitrários pro backend local do usuário rodar — sem
-   * autenticação nenhuma. GATEWAY_INTERNAL_SECRET (dedicado, nunca
+   * conectado sem autenticação. GATEWAY_INTERNAL_SECRET (dedicado, nunca
    * distribuído a nenhum client — diferente do VECTORA_APP_SECRET, que
    * todo build do produto conhece) prova que a chamada veio do próprio
    * Worker, não de fora. */
@@ -65,19 +66,7 @@ export class GatewaySession implements DurableObject {
 
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
-
-    if (request.headers.get("Upgrade") === "websocket") {
-      return this.handleWebSocketUpgrade(request);
-    }
-
     const path = url.pathname;
-
-    if (path === "/_health" && this.isInternalCall(request)) {
-      return Response.json({
-        connected: this.ws !== null,
-        queued: this.queue.length,
-      });
-    }
 
     if (
       path === "/_revoke" &&
@@ -96,11 +85,26 @@ export class GatewaySession implements DurableObject {
     }
 
     if (
-      path === "/_dispatch-job" &&
+      path === "/_set-owner" &&
       request.method === "POST" &&
       this.isInternalCall(request)
     ) {
-      return this.handleDispatchJob(request);
+      return this.handleSetOwner(request);
+    }
+
+    if (!(await this.hasActiveProAccess())) {
+      return Response.json({ error: "pro_required" }, { status: 403 });
+    }
+
+    if (path === "/_health" && this.isInternalCall(request)) {
+      return Response.json({
+        connected: this.ws !== null,
+        queued: this.queue.length,
+      });
+    }
+
+    if (request.headers.get("Upgrade") === "websocket") {
+      return this.handleWebSocketUpgrade(request);
     }
 
     // Path de controle chamado sem o header interno (ex.: alguém batendo
@@ -121,7 +125,7 @@ export class GatewaySession implements DurableObject {
     await this.state.storage.put("secretHash", this.secretHash);
     // Uma conexão já aberta foi autenticada com o secret ANTERIOR — trocar
     // o hash sem derrubá-la deixaria um secret comprometido continuar
-    // recebendo review_job/requests até o client desconectar sozinho. O
+    // recebendo requests até o client desconectar sozinho. O
     // client reconecta sozinho com o secret novo (mesmo backoff do resto
     // do protocolo), então fechar aqui não perde nenhum request em voo:
     // eles caem na fila normal, como qualquer desconexão.
@@ -136,16 +140,18 @@ export class GatewaySession implements DurableObject {
     return Response.json({ ok: true });
   }
 
-  private async handleDispatchJob(request: Request): Promise<Response> {
-    const msg = await request.json<GatewayMessage>().catch(() => null);
-    if (!msg || msg.type !== "review_job") {
-      return new Response("Bad Request", { status: 400 });
-    }
-    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
-      return Response.json({ ok: true, delivered: false });
-    }
-    this.ws.send(JSON.stringify(msg));
-    return Response.json({ ok: true, delivered: true });
+  private async handleSetOwner(request: Request): Promise<Response> {
+    const body = await request.json<{ accountId?: string }>().catch(() => null);
+    if (!body?.accountId) return new Response("Bad Request", { status: 400 });
+    this.accountId = body.accountId;
+    await this.state.storage.put("accountId", body.accountId);
+    return Response.json({ ok: true });
+  }
+
+  private async hasActiveProAccess(): Promise<boolean> {
+    return Boolean(
+      this.accountId && (await hasProSubscription(this.env.DB, this.accountId)),
+    );
   }
 
   private async handleWebSocketUpgrade(request: Request): Promise<Response> {

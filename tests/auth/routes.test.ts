@@ -420,4 +420,44 @@ describe("requireUserId", () => {
     });
     expect(neither).toBeNull();
   });
+
+  it("authenticates a Vectora token via Bearer or X-Vectora-Token", async () => {
+    const userId = crypto.randomUUID();
+    const vectoraToken = `vectora-${crypto.randomUUID()}`;
+    await env.DB.prepare(
+      "INSERT INTO users (id, email, password_hash) VALUES (?, ?, ?)",
+    )
+      .bind(userId, `${userId}@example.com`, "pbkdf2$1$AA==$AA==")
+      .run();
+    await env.DB.prepare(
+      "INSERT INTO tokens (id, user_id, token, token_hash) VALUES (?, ?, ?, ?)",
+    )
+      .bind(
+        crypto.randomUUID(),
+        userId,
+        vectoraToken,
+        await sha256Hex(vectoraToken),
+      )
+      .run();
+
+    const viaBearer = await requireUserId({
+      req: {
+        raw: new Request("https://x.test", {
+          headers: { Authorization: `Bearer ${vectoraToken}` },
+        }),
+      },
+      env,
+    });
+    const viaDedicatedHeader = await requireUserId({
+      req: {
+        raw: new Request("https://x.test", {
+          headers: { "X-Vectora-Token": vectoraToken },
+        }),
+      },
+      env,
+    });
+
+    expect(viaBearer).toBe(userId);
+    expect(viaDedicatedHeader).toBe(userId);
+  });
 });

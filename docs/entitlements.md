@@ -1,6 +1,6 @@
 # Entitlements, sessões de recurso e auditoria
 
-O servidor decide quem pode usar cada recurso (`remote_relay`, `gha_bot`) a
+O servidor decide quem pode usar cada recurso (`remote_relay`) a
 partir de entitlements versionados. Nenhum cliente libera recurso por conta
 própria.
 
@@ -63,8 +63,8 @@ nunca tokens.
 ## Compatibilidade com o plano Pro
 
 A assinatura continua sendo a fonte da cobrança. Cada conta com `tier = 'pro'`
-recebe entitlements derivados (`source = 'subscription'`) de `remote_relay` e
-`gha_bot`, seguindo as regras de `/license/validate`:
+recebe entitlements derivados (`source = 'subscription'`) de `remote_relay`,
+seguindo as regras de `/license/validate`:
 
 | Assinatura                           | Entitlement derivado                       |
 | ------------------------------------ | ------------------------------------------ |

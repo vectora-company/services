@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { IdSchema, TimestampSchema } from "./version";
 
-export const EntitlementFeatureSchema = z.enum(["remote_relay", "gha_bot"]);
+export const EntitlementFeatureSchema = z.enum(["remote_relay"]);
 export type EntitlementFeature = z.infer<typeof EntitlementFeatureSchema>;
 
 /**

@@ -101,8 +101,8 @@ handler):
   download. Os instaladores ficam na GitHub Release do Vectora, não no R2.
 - KV `KV` — config de canais/rollout/quarentena do updates.
 - D1 `DB` (`vectora-db`) — users/sessions/tokens/subscriptions/license_checks/
-  payment_events/email_verifications/rag_packages/telemetry_events
-  (`migrations/`).
+  payment_events/email_verifications/rag_packages/telemetry_events e
+  entitlements (`migrations/`).
 - Cron Trigger diário (`[triggers]`) — GDPR (enfileira, não deleta direto).
 - Queue `vectora-email` (producer `EMAIL_QUEUE`) — todo `sendEmail` real
   passa por aqui; consumer em `src/queue-consumer.ts`, DLQ
@@ -113,32 +113,26 @@ handler):
   `update_telemetry`, `telemetry_ingest`, `rag_reindex`; DLQ
   `vectora-jobs-dlq`.
 
-O preflight acima prepara bancos existentes para receber o schema completo e as
-operações de registry descritas a seguir.
+O preflight mantém compatibilidade com catálogos antigos. Novas mudanças de
+schema devem ser migrations versionadas.
 
 ### Schema D1
 
-`migrations/0001_schema.sql` é a única migration SQL do serviço. Ela declara o
-shape completo das tabelas e índices e usa apenas operações idempotentes
-(`CREATE ... IF NOT EXISTS`, `INSERT OR IGNORE` e `ON CONFLICT`). Reaplique o
-arquivo inteiro quando necessário. Em um banco já existente, execute primeiro
-o preflight de compatibilidade para adicionar colunas legadas ausentes:
+`migrations/0001_schema.sql` é o bootstrap idempotente usado somente para
+provisionar um D1 vazio. Mudanças em bancos existentes são migrations SQL
+numeradas e rastreadas pelo Wrangler; não edite uma migration já aplicada.
+Em um banco existente, execute as migrations pendentes:
 
 ```bash
 pnpm install --frozen-lockfile
 bash scripts/d1_catalog_preflight.sh
-pnpm exec wrangler d1 execute vectora-db --remote --file=migrations/0001_schema.sql
+pnpm exec wrangler d1 migrations apply vectora-db --remote
 ```
 
-O preflight consulta o schema antes de cada alteração e pode ser repetido com
-segurança. Em bancos novos, ele não altera nada e o `CREATE TABLE` do 0001
-provisiona o shape completo.
-
-O workflow de deploy mantém uma etapa de compatibilidade separada somente para
-bancos D1 legados que ainda não possuem colunas introduzidas antes da
-consolidação; essa etapa consulta `PRAGMA table_info` antes de cada alteração e
-é segura para ser executada novamente. Nenhuma nova migration numerada deve
-ser criada.
+O bootstrap só é aplicado quando a tabela principal `users` ainda não existe.
+Em deploys seguintes, o workflow aplica as migrations versionadas pendentes.
+Compatibilidade legada deve ser expressa em uma migration numerada, nunca em
+alterações avulsas de schema no workflow ou no preflight.
 
 - Secrets (via `wrangler secret put`, não no `.toml`): `VECTORA_APP_SECRET`
   (secret fixo por produto, autentica `POST /register`), `GATEWAY_HMAC_SECRET`,
@@ -146,7 +140,6 @@ ser criada.
   `TURNSTILE_SECRET_KEY` (anti-bot); `STRIPE_SECRET_KEY`,
   `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_PRO_USD` (billing INTL);
   `ASAAS_API_KEY`, `ASAAS_API_URL`, `ASAAS_WEBHOOK_SECRET` (billing BR);
-  `GHA_BOT_ENCRYPTION_KEY` (gha-bot, chave mestra AES-256-GCM);
   `GITHUB_TOKEN` (registry discovery de skills no GitHub, necessário para a
   busca autenticada de `SKILL.md`; sem ele a descoberta de terceiros fica
   desabilitada e o catálogo ainda pode receber publicações via `POST /skills`).

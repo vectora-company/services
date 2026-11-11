@@ -9,6 +9,7 @@ import { Hono } from "hono";
 import type { Env } from "../gateway/types";
 import { requireUserId } from "../auth/routes";
 import { timingSafeEqual } from "../gateway/auth";
+import { hasProSubscription, userIdForVectoraToken } from "../billing/access";
 
 const OAUTH_TTL_SECONDS = 300;
 const OAUTH_STATE_PATTERN = /^[A-Za-z0-9_-]{32,128}$/;
@@ -146,7 +147,14 @@ function withState(returnTo: string, state: string): string {
 
 export const oauth = new Hono<{ Bindings: Env }>();
 
-oauth.get("/integrations/providers", (c) => {
+oauth.get("/integrations/providers", async (c) => {
+  const token = c.req.header("X-Vectora-Token")?.trim();
+  if (!token) return c.json({ error: "unauthorized" }, 401);
+  const userId = await userIdForVectoraToken(c.env, token);
+  if (!userId) return c.json({ error: "unauthorized" }, 401);
+  if (!(await hasProSubscription(c.env.DB, userId))) {
+    return c.json({ error: "pro_required" }, 403);
+  }
   const providers = (["github", "gitlab", "google"] as const).filter(
     (provider) => configFor(provider, c.env) !== null,
   );
@@ -154,6 +162,14 @@ oauth.get("/integrations/providers", (c) => {
 });
 
 oauth.get("/integrations/:provider/start", async (c) => {
+  const token = c.req.header("X-Vectora-Token")?.trim();
+  if (!token) return c.json({ error: "unauthorized" }, 401);
+  const accountId = await userIdForVectoraToken(c.env, token);
+  if (!accountId) return c.json({ error: "unauthorized" }, 401);
+  if (!(await hasProSubscription(c.env.DB, accountId))) {
+    return c.json({ error: "pro_required" }, 403);
+  }
+
   const provider = c.req.param("provider");
   const state = c.req.query("state") ?? "";
   const returnTo = c.req.query("return_to") ?? "";
@@ -164,7 +180,11 @@ oauth.get("/integrations/:provider/start", async (c) => {
   if (!allowedReturnTo(returnTo))
     return c.json({ error: "invalid_return_to" }, 400);
 
-  await storeOAuthState(c.env, state, JSON.stringify({ provider, returnTo }));
+  await storeOAuthState(
+    c.env,
+    state,
+    JSON.stringify({ provider, returnTo, accountId }),
+  );
   const callback = new URL(
     config.callbackPath,
     c.env.OAUTH_PUBLIC_URL ?? c.env.APP_URL,
@@ -197,11 +217,24 @@ oauth.get("/integrations/:provider/callback", async (c) => {
             : ((await response.json()) as {
                 provider: string;
                 returnTo: string;
+                accountId: string;
               }),
         )
     : null;
   if (!config || !pending || pending.provider !== provider) {
     return c.text("OAuth state expired or invalid", 400);
+  }
+  if (
+    !pending.accountId ||
+    !(await hasProSubscription(c.env.DB, pending.accountId))
+  ) {
+    return finishOAuthWithError(
+      c.env,
+      state,
+      provider,
+      pending.returnTo,
+      "pro_required",
+    );
   }
   if (!code) {
     const reason = c.req.query("error") ?? "authorization_denied";

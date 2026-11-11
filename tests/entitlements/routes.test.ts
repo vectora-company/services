@@ -61,7 +61,6 @@ describe("store de entitlements", () => {
     expect(await getEntitlement(env.DB, userId, null, "remote_relay")).toEqual(
       second,
     );
-    expect(await getEntitlement(env.DB, userId, null, "gha_bot")).toBeNull();
   });
 
   it("recusa conta inexistente, datas invertidas e limite inválido", async () => {

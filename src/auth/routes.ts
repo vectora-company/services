@@ -22,6 +22,7 @@ import {
 import { verifyTurnstile } from "../lib/turnstile";
 import { verifyEmailHtml, magicLinkHtml } from "../lib/email";
 import { enqueueEmail } from "../lib/queue";
+import { userIdForVectoraToken } from "../billing/access";
 
 export const auth = new Hono<{ Bindings: Env }>();
 
@@ -323,5 +324,13 @@ export async function requireUserId(c: {
   req: { raw: Request };
   env: Env;
 }): Promise<string | null> {
-  return resolveSession(c.env.DB, bearerToken(c.req.raw));
+  const request = c.req.raw;
+  const authorizationToken = bearerToken(request);
+  const sessionUserId = await resolveSession(c.env.DB, authorizationToken);
+  if (sessionUserId) return sessionUserId;
+
+  const vectoraToken =
+    request.headers.get("X-Vectora-Token")?.trim() || authorizationToken;
+  if (!vectoraToken) return null;
+  return userIdForVectoraToken(c.env, vectoraToken);
 }

@@ -30,7 +30,6 @@ Primeira versão do Services, o Worker da Cloudflare que serve o ecossistema Vec
 - gdpr: exclusão de conta com período de carência e remoção definitiva por job agendado
 - memory-buckets: catálogo e download de bancos RAG pré-indexados, com reindexação enfileirada
 - registry: catálogos de MCP, skills e extensions com busca por texto, categoria e tags, descoberta de skills no GitHub, publicação pela comunidade e curadoria administrativa
-- gha-bot: suporte ao Vectora Bot em GitHub Actions, com chaves cifradas em AES-256-GCM
 - audit: trilha de auditoria das ações administrativas
 - telemetry: ingestão de eventos do backend local e resultado de atualizações, processados por fila
 - updates: distribuição de releases do app pelo R2 e KV, com manifesto `latest.yml` para o electron-updater, canais `latest` e `maintenance`, rollout, quarentena automática após falhas e download público de primeira instalação

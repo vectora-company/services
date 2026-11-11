@@ -18,8 +18,6 @@ export const CONTRACT_VERSIONS = {
   device: { min: 1, max: 1 },
   session: { min: 1, max: 1 },
   events: { min: 1, max: 1 },
-  job: { min: 1, max: 1 },
-  callback: { min: 1, max: 1 },
 } as const satisfies Record<string, VersionRange>;
 
 export type ContractName = keyof typeof CONTRACT_VERSIONS;

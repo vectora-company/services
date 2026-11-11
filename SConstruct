@@ -317,6 +317,35 @@ def _check_wrangler_auth() -> None:
         raise SystemExit(1)
 
 
+def _bootstrap_d1_if_empty(log: TextIO) -> None:
+    """Cria o schema inicial apenas quando o D1 ainda não tem a tabela users."""
+    result = subprocess.run(
+        [
+            WRANGLER, "d1", "execute", "vectora-db", "--remote",
+            "--command",
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='users' LIMIT 1",
+            "--json",
+        ],
+        cwd=SERVICES,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    if result.returncode != 0:
+        log.write(result.stdout + result.stderr)
+        raise SystemExit("Não foi possível verificar se o D1 precisa de bootstrap.")
+    if '"name":"users"' in result.stdout or '"name": "users"' in result.stdout:
+        print(">> D1 existente: aplicando somente migrations pendentes")
+        return
+    print(">> D1 vazio: aplicando schema inicial 0001_schema.sql")
+    _run(
+        [WRANGLER, "d1", "execute", "vectora-db", "--remote", "--file=migrations/0001_schema.sql"],
+        log=log,
+        cwd=SERVICES,
+    )
+
+
 def _upgrade_d1_schema(
     log: TextIO,
     *,
@@ -331,7 +360,6 @@ def _upgrade_d1_schema(
     criadas durante o deploy.
     """
     columns: tuple[tuple[str, str, str], ...] = (
-        ("gha_bot_config", "self_hosted_enabled", "INTEGER NOT NULL DEFAULT 0"),
         ("issues", "github_repo", "TEXT"),
         ("issues", "github_number", "INTEGER"),
         ("issues", "github_url", "TEXT"),
@@ -387,7 +415,6 @@ def _upgrade_d1_schema(
         ("issue_comments", "deleted_at", "TEXT"),
         ("github_webhook_deliveries", "attempt_token", "TEXT"),
         ("github_webhook_deliveries", "lease_until", "TEXT"),
-        ("gha_bot_review_jobs", "callback_secret_hash", "TEXT"),
     )
     if tables_filter is not None:
         columns = tuple(row for row in columns if row[0] in tables_filter)
@@ -554,31 +581,9 @@ def _action_prod(target, source, env):
         # wrangler mas não existe mais (`Unknown arguments`), então passá-la
         # quebra o comando em vez de proteger contra o prompt.
         #
-        # `0001_schema.sql` fica FORA do rastreamento de `d1 migrations apply`
-        # de propósito (arquivo único idempotente, reaplicado por completo a
-        # cada mudança de schema — ver o cabeçalho do próprio arquivo). Isso
-        # significa que `d1 migrations apply` sozinho NUNCA propaga uma tabela
-        # nova adicionada ali pra produção — só os arquivos numerados em
-        # `migrations/000N_*.sql` entram nesse rastreamento. Sem o `d1
-        # execute` abaixo, uma tabela como `gha_bot_config` (adicionada a
-        # `0001_schema.sql` no código, nunca reaplicada manualmente) fica
-        # inexistente em produção indefinidamente, e a migration numerada que
-        # depende dela (`ALTER TABLE gha_bot_config ADD COLUMN ...`) falha com
-        # `no such table` no primeiro deploy que tentar rodá-la. Reaplicar
-        # aqui, sempre, antes de `migrations apply`, é seguro (só `CREATE
-        # TABLE/INDEX IF NOT EXISTS`) e elimina esse modo de falha de vez.
-        _run(
-            [
-                WRANGLER,
-                "d1",
-                "execute",
-                "vectora-db",
-                "--remote",
-                "--file=migrations/0001_schema.sql",
-            ],
-            log=log,
-            cwd=SERVICES,
-        )
+        # O bootstrap é reservado a D1 vazio; bancos existentes recebem apenas
+        # migrations versionadas para que remoções também sejam aplicadas.
+        _bootstrap_d1_if_empty(log)
         _run(
             [
                 WRANGLER,

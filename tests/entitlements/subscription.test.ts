@@ -136,7 +136,6 @@ describe("assinatura Pro vira entitlement", () => {
     const first = await get(user);
     expect(first.decision).toEqual({ allowed: true });
     expect(first.entitlement?.revision).toBe(1);
-    expect((await get(user, "gha_bot")).decision).toEqual({ allowed: true });
     expect((await get(user)).entitlement?.revision).toBe(1);
   });
 
@@ -217,7 +216,7 @@ describe("assinatura Pro vira entitlement", () => {
     expect(again.entitlement?.revision).toBe(3);
   });
 
-  it("concessão do administrador não é alterada pela assinatura", async () => {
+  it("concessão manual não é alterada pela assinatura", async () => {
     const user = await makeUser({ tier: "pro", status: "active" });
     await grantEntitlement(env.DB, {
       accountId: user.userId,
@@ -229,13 +228,11 @@ describe("assinatura Pro vira entitlement", () => {
       limits: {},
     });
 
-    expect(await syncSubscriptionEntitlements(env.DB, user.userId)).toBe(1);
+    expect(await syncSubscriptionEntitlements(env.DB, user.userId)).toBe(0);
     expect((await get(user)).decision).toEqual({
       allowed: false,
       reason: "suspended",
     });
-    // o outro recurso, sem concessão manual, segue a assinatura
-    expect((await get(user, "gha_bot")).decision).toEqual({ allowed: true });
   });
 });
 
@@ -249,18 +246,17 @@ describe("reconcileSubscriptionEntitlements", () => {
     const free = await makeUser({ tier: "free", status: "active" });
 
     const first = await reconcileSubscriptionEntitlements(env.DB);
-    expect(first).toBeGreaterThanOrEqual(8);
+    expect(first).toBeGreaterThanOrEqual(4);
     expect(await reconcileSubscriptionEntitlements(env.DB)).toBe(0);
 
     for (const user of pros) {
       expect((await get(user)).decision).toEqual({ allowed: true });
-      expect((await get(user, "gha_bot")).decision).toEqual({ allowed: true });
     }
     expect((await get(free)).decision.allowed).toBe(false);
 
     const [canceled] = pros;
     await setSub(canceled!.userId, "status = 'canceled', tier = 'free'");
-    expect(await reconcileSubscriptionEntitlements(env.DB)).toBe(2);
+    expect(await reconcileSubscriptionEntitlements(env.DB)).toBe(1);
     expect((await get(canceled!)).decision.allowed).toBe(false);
     expect((await get(pros[1]!)).decision.allowed).toBe(true);
   });

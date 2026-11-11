@@ -375,6 +375,15 @@ def test_reports_reference_to_deleted_path() -> None:
     ]
 
 
+def test_keeps_removed_path_reference_in_immutable_schema_history() -> None:
+    removed_path = "src/gha-bot/" + "crypto.ts"
+    files = {
+        "migrations/0001_schema.sql": f"-- source: {removed_path}\n",
+    }
+
+    assert _find_references(files, [RemovedPath(removed_path)]) == []
+
+
 def test_ignores_deleted_file_and_clean_snapshot() -> None:
     files = {"documents/old.md": "documents/old.md\n", "README.md": "Nothing here.\n"}
     assert _find_references(files, [RemovedPath("documents/old.md")]) == []

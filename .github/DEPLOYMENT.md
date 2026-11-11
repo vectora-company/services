@@ -10,9 +10,9 @@
 
 O `deploy` usa o Environment `Production` e é pulado, sem falhar, quando
 `CLOUDFLARE_API_TOKEN` não existe. Num commit de release ele falha em vez de
-pular, para a tag nunca sair sem deploy. Os passos do D1 rodam em ordem:
-preflight do catálogo, schema base idempotente, migrations rastreadas e
-colunas legadas; o Worker só é publicado depois de todos passarem.
+pular, para a tag nunca sair sem deploy. O deploy prepara catálogos antigos,
+aplica o bootstrap apenas se o D1 estiver vazio e então aplica migrations
+versionadas. O Worker só é publicado depois de todos os passos passarem.
 
 ## Pré-requisitos do repositório
 
@@ -34,7 +34,7 @@ No Environment `Production` do GitHub:
 - `CLOUDFLARE_API_TOKEN`: escopo mínimo para este Worker, D1, R2, KV e filas
 - `CLOUDFLARE_ACCOUNT_ID`
 
-Os secrets de runtime do Worker (Stripe, Asaas, Resend, OAuth, GHA bot...) não
+Os secrets de runtime do Worker (Stripe, Asaas, Resend, OAuth...) não
 passam pelo GitHub: ficam no Cloudflare via `wrangler secret put`. A lista
 está no [README](../README.md).
 

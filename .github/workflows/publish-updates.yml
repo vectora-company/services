@@ -105,8 +105,8 @@ jobs:
             echo "::error::A release não traz SHA256SUMS; recusando publicar sem verificação." >&2
             exit 1
           fi
-          # Entradas de subpastas da release (ex.: a CLI do bot) não existem
-          # na pasta plana baixada e são ignoradas; todo o resto precisa bater.
+          # Entradas de subpastas não existem na pasta plana baixada e são
+          # ignoradas; todo o resto precisa bater.
           sha256sum --ignore-missing --strict -c SHA256SUMS
 
       - name: Install deps
