@@ -8,7 +8,6 @@ import type { EmailMessage, JobMessage } from "./lib/queue-types";
 import { sendEmail } from "./lib/email";
 import { hardDeleteOneUser } from "./gdpr/routes";
 import { processUpdateTelemetry } from "./updates/worker";
-import { processRagReindex } from "./memory-buckets/routes";
 
 async function handleJob(env: Env, job: JobMessage): Promise<void> {
   switch (job.type) {
@@ -17,9 +16,6 @@ async function handleJob(env: Env, job: JobMessage): Promise<void> {
       return;
     case "update_telemetry":
       await processUpdateTelemetry(env, job);
-      return;
-    case "rag_reindex":
-      await processRagReindex(env, job.packageId);
       return;
   }
 }

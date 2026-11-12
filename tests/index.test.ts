@@ -112,7 +112,7 @@ describe("fetch dispatch by hostname", () => {
 
   it("requires login on customer APIs while leaving health, login and updates public", async () => {
     const anonymous = await worker.fetch(
-      new Request("https://services.vectora.company/registry/mcp"),
+      new Request("https://services.vectora.company/library/mcp"),
       env,
       createExecutionContext(),
     );
@@ -120,7 +120,7 @@ describe("fetch dispatch by hostname", () => {
     expect(await anonymous.json()).toEqual({ error: "unauthorized" });
 
     const freeToken = await createSubscription("free");
-    for (const path of ["/registry/mcp", "/memory-buckets"]) {
+    for (const path of ["/library/mcp", "/library/memory-buckets"]) {
       const free = await worker.fetch(
         new Request(`https://services.vectora.company${path}`, {
           headers: { Authorization: `Bearer ${freeToken}` },
@@ -163,7 +163,7 @@ describe("fetch dispatch by hostname", () => {
   it("accepts Vectora tokens on Free customer APIs", async () => {
     const freeToken = await createVectoraToken("free");
     const free = await worker.fetch(
-      new Request("https://services.vectora.company/registry/mcp", {
+      new Request("https://services.vectora.company/library/mcp", {
         headers: { "X-Vectora-Token": freeToken },
       }),
       env,

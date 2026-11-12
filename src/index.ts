@@ -6,14 +6,14 @@
  *   bidirecional de OAuth/webhooks pro app desktop — ex-relay, renomeado
  *   sem alias de transição por decisão do produto).
  * - Qualquer outro host → um único Hono app com auth/profile/billing/
- *   license/gdpr/profile/memory-buckets/registry/relay remoto e updates
+ *   license/gdpr/profile/library/relay remoto e updates
  *   (electron-updater + download público, `src/updates/worker.ts`, mesclado
  *   na raiz via `.route("/", ...)`) — sem domínio dedicado.
  *
  * `queue()` processa as duas filas do Worker (`vectora-email`, `vectora-jobs`
  * — ver src/queue-consumer.ts e wrangler.toml). `scheduled()` também roda
- * `runDiscovery` (src/registry/discovery.ts) — popula mcp_catalog/
- * skills_catalog automaticamente, além do seed manual da migration.
+ * `runDiscovery` (src/library/discovery.ts) — popula as entradas de MCP e
+ * Skills da Library automaticamente.
  */
 
 import { Hono } from "hono";
@@ -31,10 +31,9 @@ import { license } from "./license/routes";
 import { oauth } from "./oauth/routes";
 import { gdpr, enqueueExpiredUserDeletions } from "./gdpr/routes";
 import { expireGiftSubscriptions } from "./billing/routes";
-import { memoryBuckets } from "./memory-buckets/routes";
-import { registry } from "./registry/routes";
+import { library } from "./library/routes";
 import { waitlist } from "./waitlist/routes";
-import { runDiscovery } from "./registry/discovery";
+import { runDiscovery } from "./library/discovery";
 import { remoteRelay } from "./remote-relay/routes";
 import { expireDueRelayGrants } from "./remote-relay/store";
 import { reconcileSubscriptionRelayGrants } from "./remote-relay/subscription";
@@ -83,8 +82,7 @@ servicesApp.route("/license", license);
 servicesApp.route("/oauth", oauth);
 servicesApp.route("/gdpr", gdpr);
 servicesApp.route("/waitlist", waitlist);
-servicesApp.route("/memory-buckets", memoryBuckets);
-servicesApp.route("/registry", registry);
+servicesApp.route("/library", library);
 // updates/worker.ts mesclado na raiz, sem prefixo: /download/*, /updates/*,
 // /telemetry/update-result somam às rotas acima.
 servicesApp.route("/", updatesApp);

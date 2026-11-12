@@ -4,7 +4,7 @@ import {
   discoverMcp,
   discoverSkills,
   runDiscovery,
-} from "../../src/registry/discovery";
+} from "../../src/library/discovery";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -89,9 +89,16 @@ function packageOnlyServer(id: string) {
 describe("discoverMcp", () => {
   it("sincroniza o catálogo oficial sem substituir entradas curadas", async () => {
     await env.DB.prepare(
-      "INSERT INTO mcp_catalog (id, name, description, install_cmd, category, vectora_verified, catalog_source) VALUES (?, ?, ?, ?, ?, 1, 'curated')",
+      "INSERT INTO library_entries (id, kind, slug, name, description, category, origin, vectora_verified, detail) VALUES (?, 'mcp', ?, ?, ?, ?, 'curated', 1, json_object('install_cmd', ?))",
     )
-      .bind("already-curated", "Já curado manualmente", "d", "npx x", "custom")
+      .bind(
+        "already-curated",
+        "already-curated",
+        "Já curado manualmente",
+        "d",
+        "custom",
+        "npx x",
+      )
       .run();
 
     vi.stubGlobal(
@@ -109,7 +116,7 @@ describe("discoverMcp", () => {
     expect(count).toBe(2);
 
     const curated = await env.DB.prepare(
-      "SELECT name, catalog_source FROM mcp_catalog WHERE id = 'already-curated'",
+      "SELECT name, origin AS catalog_source FROM library_entries WHERE kind = 'mcp' AND slug = 'already-curated'",
     ).first<{ name: string; catalog_source: string }>();
     expect(curated).toEqual({
       name: "Já curado manualmente",
@@ -117,7 +124,7 @@ describe("discoverMcp", () => {
     });
 
     const discovered = await env.DB.prepare(
-      "SELECT name, catalog_source, icon_url FROM mcp_catalog WHERE id = 'com.example/new-server'",
+      "SELECT name, origin AS catalog_source, json_extract(detail, '$.icon_url') AS icon_url FROM library_entries WHERE kind = 'mcp' AND slug = 'com.example/new-server'",
     ).first<{
       name: string;
       catalog_source: string;
@@ -130,7 +137,7 @@ describe("discoverMcp", () => {
     });
 
     const attribution = await env.DB.prepare(
-      "SELECT publisher, publisher_url, homepage FROM mcp_catalog WHERE id = 'com.example/new-server'",
+      "SELECT json_extract(detail, '$.publisher') AS publisher, json_extract(detail, '$.publisher_url') AS publisher_url, json_extract(detail, '$.homepage') AS homepage FROM library_entries WHERE kind = 'mcp' AND slug = 'com.example/new-server'",
     ).first<{ publisher: string; publisher_url: string; homepage: string }>();
     expect(attribution).toEqual({
       publisher: "example",
@@ -178,7 +185,10 @@ describe("discoverMcp", () => {
     const failingDb = {
       ...env.DB,
       prepare(query: string) {
-        if (query.includes("INSERT INTO mcp_catalog")) {
+        if (
+          query.includes("INSERT INTO library_entries") &&
+          !query.includes("'skills'")
+        ) {
           writes += 1;
           if (writes === 1) throw new Error("D1 indisponível");
         }
@@ -188,16 +198,24 @@ describe("discoverMcp", () => {
 
     await expect(discoverMcp({ ...env, DB: failingDb })).resolves.toBe(0);
     const row = await env.DB.prepare(
-      "SELECT id FROM mcp_catalog WHERE id = 'atomic'",
+      "SELECT slug AS id FROM library_entries WHERE kind = 'mcp' AND slug = 'atomic'",
     ).first();
     expect(row).toBeNull();
   });
 
   it("não promove snapshot parcial quando uma página posterior falha", async () => {
     await env.DB.prepare(
-      "INSERT INTO mcp_catalog (id, name, description, install_cmd, category, catalog_source, snapshot_id) VALUES (?, ?, ?, ?, ?, 'github', ?)",
+      "INSERT INTO library_entries (id, kind, slug, name, description, category, origin, snapshot_id, detail) VALUES (?, 'mcp', ?, ?, ?, ?, 'github', ?, json_object('install_cmd', ?))",
     )
-      .bind("kept-old", "Old", "d", "npx old", "custom", "old-snapshot")
+      .bind(
+        "kept-old",
+        "kept-old",
+        "Old",
+        "d",
+        "custom",
+        "old-snapshot",
+        "npx old",
+      )
       .run();
     const fetchMock = vi
       .fn()
@@ -214,16 +232,24 @@ describe("discoverMcp", () => {
 
     await expect(discoverMcp(env)).resolves.toBe(0);
     const old = await env.DB.prepare(
-      "SELECT catalog_status FROM mcp_catalog WHERE id = 'kept-old'",
+      "SELECT status AS catalog_status FROM library_entries WHERE kind = 'mcp' AND slug = 'kept-old'",
     ).first<{ catalog_status: string }>();
     expect(old?.catalog_status).toBe("active");
   });
 
   it("marca como ausente uma entrada GitHub que saiu do snapshot completo", async () => {
     await env.DB.prepare(
-      "INSERT INTO mcp_catalog (id, name, description, install_cmd, category, catalog_source, snapshot_id) VALUES (?, ?, ?, ?, ?, 'github', ?)",
+      "INSERT INTO library_entries (id, kind, slug, name, description, category, origin, snapshot_id, detail) VALUES (?, 'mcp', ?, ?, ?, ?, 'github', ?, json_object('install_cmd', ?))",
     )
-      .bind("gone-server", "Gone", "d", "npx gone", "custom", "old-snapshot")
+      .bind(
+        "gone-server",
+        "gone-server",
+        "Gone",
+        "d",
+        "custom",
+        "old-snapshot",
+        "npx gone",
+      )
       .run();
 
     vi.stubGlobal(
@@ -233,7 +259,7 @@ describe("discoverMcp", () => {
 
     await discoverMcp(env);
     const gone = await env.DB.prepare(
-      "SELECT catalog_status FROM mcp_catalog WHERE id = 'gone-server'",
+      "SELECT status AS catalog_status FROM library_entries WHERE kind = 'mcp' AND slug = 'gone-server'",
     ).first<{ catalog_status: string }>();
     expect(gone?.catalog_status).toBe("missing");
   });
@@ -252,7 +278,7 @@ describe("discoverMcp", () => {
     await discoverMcp(env);
 
     const rows = await env.DB.prepare(
-      "SELECT id, install_cmd FROM mcp_catalog WHERE id IN ('python-server', 'container-server') ORDER BY id",
+      "SELECT slug AS id, json_extract(detail, '$.install_cmd') AS install_cmd FROM library_entries WHERE kind = 'mcp' AND slug IN ('python-server', 'container-server') ORDER BY slug",
     ).all<{ id: string; install_cmd: string }>();
     expect(rows.results).toEqual([
       {
@@ -273,7 +299,7 @@ describe("discoverMcp", () => {
 
     await expect(discoverMcp(env)).resolves.toBe(1);
     const row = await env.DB.prepare(
-      "SELECT install_cmd, runtime_hint, package_identifier FROM mcp_catalog WHERE id = 'package-only'",
+      "SELECT json_extract(detail, '$.install_cmd') AS install_cmd, json_extract(detail, '$.runtime_hint') AS runtime_hint, json_extract(detail, '$.package_identifier') AS package_identifier FROM library_entries WHERE kind = 'mcp' AND slug = 'package-only'",
     ).first<{
       install_cmd: string;
       runtime_hint: string;
@@ -299,7 +325,7 @@ describe("discoverMcp", () => {
 
     await expect(discoverMcp(env, 1)).resolves.toBe(1);
     const rows = await env.DB.prepare(
-      "SELECT id FROM mcp_catalog WHERE id LIKE 'limited-%'",
+      "SELECT slug AS id FROM library_entries WHERE kind = 'mcp' AND slug LIKE 'limited-%'",
     ).all<{ id: string }>();
     expect(rows.results).toHaveLength(1);
   });
@@ -318,7 +344,7 @@ describe("discoverMcp", () => {
 
     await expect(discoverMcp(env, 1)).resolves.toBe(1);
     const rows = await env.DB.prepare(
-      "SELECT id FROM mcp_catalog WHERE id LIKE 'limited-error-%'",
+      "SELECT slug AS id FROM library_entries WHERE kind = 'mcp' AND slug LIKE 'limited-error-%'",
     ).all<{ id: string }>();
     expect(rows.results).toEqual([{ id: "limited-error-one" }]);
   });
@@ -337,9 +363,10 @@ describe("discoverSkills", () => {
 
   it("com GITHUB_TOKEN, busca repos com SKILL.md e insere sem sobrescrever curated", async () => {
     await env.DB.prepare(
-      "INSERT INTO skills_catalog (id, name, description, source, catalog_source) VALUES (?, ?, ?, ?, 'curated')",
+      "INSERT INTO library_entries (id, kind, slug, name, description, origin, detail) VALUES (?, 'skills', ?, ?, ?, 'curated', json_object('source', ?))",
     )
       .bind(
+        "example/curated-skill",
         "example/curated-skill",
         "Skill curada",
         "d",
@@ -385,12 +412,12 @@ describe("discoverSkills", () => {
     expect(count).toBe(1);
 
     const curated = await env.DB.prepare(
-      "SELECT description, catalog_source FROM skills_catalog WHERE id = 'example/curated-skill'",
+      "SELECT description, origin AS catalog_source FROM library_entries WHERE kind = 'skills' AND slug = 'example/curated-skill'",
     ).first<{ description: string; catalog_source: string }>();
     expect(curated).toEqual({ description: "d", catalog_source: "curated" });
 
     const discovered = await env.DB.prepare(
-      "SELECT name, catalog_source FROM skills_catalog WHERE id = 'someone/pdf-skill'",
+      "SELECT name, origin AS catalog_source FROM library_entries WHERE kind = 'skills' AND slug = 'someone/pdf-skill'",
     ).first<{ name: string; catalog_source: string }>();
     expect(discovered).toEqual({ name: "pdf-skill", catalog_source: "github" });
   });
@@ -442,7 +469,10 @@ describe("discoverSkills", () => {
     );
     const originalPrepare = env.DB.prepare.bind(env.DB);
     vi.spyOn(env.DB, "prepare").mockImplementation((query: string) => {
-      if (query.includes("INSERT INTO skills_catalog")) {
+      if (
+        query.includes("INSERT INTO library_entries") &&
+        query.includes("'skills'")
+      ) {
         throw new Error("constraint failed");
       }
       return originalPrepare(query);

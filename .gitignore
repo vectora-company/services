@@ -31,3 +31,4 @@ Thumbs.db
 # SCons: logs de cada alvo e banco de assinaturas
 .scons-logs/
 .sconsign.dblite
+/node_modules

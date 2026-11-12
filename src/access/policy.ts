@@ -48,13 +48,11 @@ export const ACCESS_POLICY: readonly AccessRule[] = [
   { path: "/billing/*", access: "free" },
   { path: "/license/*", access: "free" },
   { path: "/gdpr/*", access: "free" },
-  { path: "/registry/*", access: "free" },
-  { path: "/memory-buckets/*", access: "free" },
+  { path: "/library/*", access: "free" },
 
   // admin (login + papel verificado no handler)
   { path: "/admin/*", access: "admin" },
-  { path: "/registry/admin/*", access: "admin" },
-  { path: "/memory-buckets/admin/*", access: "admin" },
+  { path: "/library/admin/*", access: "admin" },
   { path: "/organizations/admin/*", access: "admin" },
   { path: "/remote-relay/admin/*", access: "admin" },
 

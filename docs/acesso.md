@@ -34,26 +34,24 @@ WebSocket e a revogação conferem a assinatura da conta dona do token.
 
 ## Free: login, sem assinatura
 
-| Rota                | Nível | O que é                                                     |
-| ------------------- | ----- | ----------------------------------------------------------- |
-| `/auth/logout`      | free  | encerra a sessão                                            |
-| `/auth/me`          | free  | dados da conta logada                                       |
-| `/profile/*`        | free  | nome, país e idioma                                         |
-| `/billing/*`        | free  | assinatura, checkout e portal                               |
-| `/license/*`        | free  | portal, rotação, status e histórico do Vectora token        |
-| `/gdpr/*`           | free  | exportação e exclusão dos dados da conta                    |
-| `/registry/*`       | free  | catálogos de MCP, skills e extensões (Library)              |
-| `/memory-buckets/*` | free  | catálogo, download e publicação de Memory Buckets (Library) |
+| Rota           | Nível | O que é                                                             |
+| -------------- | ----- | ------------------------------------------------------------------- |
+| `/auth/logout` | free  | encerra a sessão                                                    |
+| `/auth/me`     | free  | dados da conta logada                                               |
+| `/profile/*`   | free  | nome, país e idioma                                                 |
+| `/billing/*`   | free  | assinatura, checkout e portal                                       |
+| `/license/*`   | free  | portal, rotação, status e histórico do Vectora token                |
+| `/gdpr/*`      | free  | exportação e exclusão dos dados da conta                            |
+| `/library/*`   | free  | MCP, Skills e Memory Buckets: busca, versões, download e publicação |
 
 ## Admin: login e papel de administrador
 
-| Rota                      | Nível | O que é                                   |
-| ------------------------- | ----- | ----------------------------------------- |
-| `/admin/*`                | admin | usuários, cupons e presentes              |
-| `/registry/admin/*`       | admin | verificação de skills                     |
-| `/memory-buckets/admin/*` | admin | verificação de Memory Buckets             |
-| `/organizations/admin/*`  | admin | gestão de organizações pela plataforma    |
-| `/remote-relay/admin/*`   | admin | concessão, suspensão e auditoria do relay |
+| Rota                     | Nível | O que é                                     |
+| ------------------------ | ----- | ------------------------------------------- |
+| `/admin/*`               | admin | usuários, cupons e presentes                |
+| `/library/admin/*`       | admin | curadoria: marcar entradas como verificadas |
+| `/organizations/admin/*` | admin | gestão de organizações pela plataforma      |
+| `/remote-relay/admin/*`  | admin | concessão, suspensão e auditoria do relay   |
 
 ## Público: sem sessão
 

@@ -18,8 +18,8 @@ describe("access policy", () => {
 
   it("recusa caminho sem entrada e prefere a regra mais específica", () => {
     expect(resolveAccess("/rota-inexistente")).toBeNull();
-    expect(resolveAccess("/registry/mcp")).toBe("free");
-    expect(resolveAccess("/registry/admin/skills/x/verify")).toBe("admin");
+    expect(resolveAccess("/library/mcp")).toBe("free");
+    expect(resolveAccess("/library/admin/verify")).toBe("admin");
     expect(resolveAccess("/oauth/integrations/github/callback")).toBe("public");
     expect(resolveAccess("/oauth/integrations/github/start")).toBe("pro");
     expect(resolveAccess("/organizations")).toBe("pro");

@@ -2,7 +2,7 @@
 
 Cloudflare Worker único (Hono + D1 + R2 + KV + filas + Durable Objects) que
 serve o gateway de OAuth/webhooks do app desktop, a distribuição de updates e
-auth/billing/license/GDPR/profile/memory-buckets/registry/relay remoto/organizações. Detalhes de
+auth/billing/license/GDPR/profile/library/relay remoto/organizações. Detalhes de
 rotas, bindings e secrets estão no [README](README.md).
 
 ## Comandos
@@ -23,7 +23,7 @@ uv run ruff check utils          # lint do tooling
 - `src/gateway/`: `ExportedHandler` cru (upgrade de WebSocket + Durable Object
   não combina com o roteador do Hono); intencional, não um desvio a corrigir.
 - Demais módulos (`auth`, `billing`, `license`, `gdpr`, `waitlist`,
-  `memory-buckets`, `registry`, `updates`, `oauth`, `profile`, `admin`,
+  `library`, `updates`, `oauth`, `profile`, `admin`,
   `remote-relay`, `organizations`, `access`): um router Hono por responsabilidade, sobre D1.
 - `src/queue-consumer.ts`: consumers das filas de e-mail e de jobs.
 - `migrations/`: `0001_schema.sql` inicializa apenas um D1 vazio; mudanças de
