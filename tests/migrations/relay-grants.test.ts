@@ -23,6 +23,24 @@ describe("migration 0006 — direito de uso do relay", () => {
       .bind(userId, `${userId}@example.com`, "hash")
       .run();
     await env.DB.prepare(
+      `CREATE TABLE IF NOT EXISTS entitlements (
+         id TEXT PRIMARY KEY, account_id TEXT NOT NULL, organization_id TEXT,
+         feature TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active',
+         valid_from TEXT NOT NULL, valid_until TEXT NOT NULL,
+         revision INTEGER NOT NULL DEFAULT 1, max_concurrent_sessions INTEGER,
+         max_devices INTEGER, source TEXT NOT NULL DEFAULT 'manual',
+         created_at TEXT NOT NULL DEFAULT (datetime('now')),
+         updated_at TEXT NOT NULL DEFAULT (datetime('now')))`,
+    ).run();
+    await env.DB.prepare(
+      `CREATE TABLE IF NOT EXISTS feature_sessions (
+         id TEXT PRIMARY KEY, account_id TEXT NOT NULL, organization_id TEXT,
+         feature TEXT NOT NULL, entitlement_revision INTEGER NOT NULL,
+         token_hash TEXT NOT NULL UNIQUE, expires_at TEXT NOT NULL,
+         revoked_at TEXT, revoked_reason TEXT,
+         created_at TEXT NOT NULL DEFAULT (datetime('now')))`,
+    ).run();
+    await env.DB.prepare(
       `INSERT INTO entitlements
          (id, account_id, feature, status, valid_from, valid_until, revision, source)
        VALUES (?, ?, 'remote_relay', 'active', '2026-01-01', '2027-01-01', 3, 'subscription')`,
