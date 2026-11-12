@@ -2,7 +2,7 @@ import { z } from "zod";
 import { IdSchema, TimestampSchema } from "./version";
 
 /**
- * Direito versionado de uma conta ou organização a um recurso. O servidor
+ * Direito versionado de uma conta ou organização ao relay remoto. O servidor
  * decide a partir deste registro; nenhuma flag enviada pelo cliente concede
  * acesso.
  */

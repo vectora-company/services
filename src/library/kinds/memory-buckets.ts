@@ -1,7 +1,11 @@
 import { z } from "zod";
 import type { LibraryKind } from "./types";
 
-export const MEMORY_BUCKET_MAX_BYTES = 200 * 1024 * 1024;
+/**
+ * O Worker lê o upload inteiro em memória (limite de 128 MB), então o teto
+ * fica bem abaixo disso.
+ */
+export const MEMORY_BUCKET_MAX_BYTES = 25 * 1024 * 1024;
 export const MEMORY_BUCKET_PREFIX = "library/memory-buckets/";
 
 export const MemoryBucketManifestSchema = z

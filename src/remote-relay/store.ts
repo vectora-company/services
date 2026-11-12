@@ -49,7 +49,7 @@ function toRelayGrant(row: RelayGrantRow): RelayGrant {
   });
 }
 
-/** RelayGrant da conta (ou da organização) para um recurso, ou `null`. */
+/** Direito de uso do relay da conta (ou da organização), ou `null`. */
 export async function getRelayGrant(
   db: D1Database,
   accountId: string,
@@ -68,7 +68,7 @@ export async function getRelayGrant(
 }
 
 /**
- * Concede ou substitui o grant de um recurso. Cada concessão sobe a
+ * Concede ou substitui o direito de uso do relay. Cada concessão sobe a
  * revisão em um; a primeira começa em 1. Valida os dados pelo contrato antes
  * de gravar.
  */
@@ -301,7 +301,7 @@ export async function decideRelayGrant(
   };
 }
 
-/** RelayGrant de uma organização para um recurso, ou `null`. */
+/** Direito de uso do relay de uma organização, ou `null`. */
 export async function getOrganizationRelayGrant(
   db: D1Database,
   organizationId: string,
