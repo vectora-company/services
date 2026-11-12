@@ -13,6 +13,8 @@ import removeLegacyReviewSql from "../migrations/0005_remove_legacy_review.sql?r
 // @ts-expect-error — Vite `?raw` import, resolvido em build/test time (esbuild).
 import relayGrantsSql from "../migrations/0006_relay_grants.sql?raw";
 // @ts-expect-error — Vite `?raw` import, resolvido em build/test time (esbuild).
+import removeCatalogTablesSql from "../migrations/0009_remove_catalog_tables.sql?raw";
+// @ts-expect-error — Vite `?raw` import, resolvido em build/test time (esbuild).
 import libraryMigrationSql from "../migrations/0008_library.sql?raw";
 // @ts-expect-error — Vite `?raw` import, resolvido em build/test time (esbuild).
 import removeRetiredTablesSql from "../migrations/0007_remove_retired_tables.sql?raw";
@@ -81,4 +83,5 @@ beforeAll(async () => {
   await applyMigration(relayGrantsSql as string);
   await applyMigration(removeRetiredTablesSql as string);
   await applyMigration(libraryMigrationSql as string);
+  await applyMigration(removeCatalogTablesSql as string);
 });

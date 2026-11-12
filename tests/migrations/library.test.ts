@@ -14,8 +14,51 @@ async function applyMigration(sql: string): Promise<void> {
   for (const statement of statements) await env.DB.prepare(statement).run();
 }
 
+async function createLegacyCatalogs(): Promise<void> {
+  // A migration 0009 remove estas tabelas do banco de teste; recria o formato
+  // antigo para exercitar a cópia em um banco existente.
+  await env.DB.prepare(
+    `CREATE TABLE IF NOT EXISTS mcp_catalog (
+       id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL,
+       install_cmd TEXT NOT NULL, env_vars TEXT NOT NULL DEFAULT '[]',
+       homepage TEXT, category TEXT NOT NULL, icon_url TEXT, publisher TEXT,
+       publisher_url TEXT, stars_count INTEGER NOT NULL DEFAULT 0,
+       runtime_hint TEXT, package_identifier TEXT,
+       transport TEXT NOT NULL DEFAULT 'stdio', server_url TEXT,
+       catalog_source TEXT NOT NULL DEFAULT 'curated',
+       vectora_verified INTEGER NOT NULL DEFAULT 0,
+       downloads_count INTEGER NOT NULL DEFAULT 0, snapshot_id TEXT,
+       last_seen_at TEXT, catalog_status TEXT NOT NULL DEFAULT 'active',
+       updated_at TEXT NOT NULL DEFAULT (datetime('now')))`,
+  ).run();
+  await env.DB.prepare(
+    `CREATE TABLE IF NOT EXISTS skills_catalog (
+       id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL,
+       source TEXT NOT NULL, package_name TEXT,
+       version TEXT NOT NULL DEFAULT '0.0.1', tags TEXT NOT NULL DEFAULT '[]',
+       category TEXT, catalog_source TEXT NOT NULL DEFAULT 'curated',
+       vectora_verified INTEGER NOT NULL DEFAULT 0, publisher_id TEXT,
+       verified INTEGER NOT NULL DEFAULT 0,
+       downloads_count INTEGER NOT NULL DEFAULT 0,
+       updated_at TEXT NOT NULL DEFAULT (datetime('now')))`,
+  ).run();
+  await env.DB.prepare(
+    `CREATE TABLE IF NOT EXISTS rag_packages (
+       id TEXT PRIMARY KEY, name TEXT NOT NULL, source_lib TEXT NOT NULL,
+       source_version TEXT NOT NULL, package_name TEXT,
+       version TEXT NOT NULL DEFAULT '0.0.1', size_bytes INTEGER NOT NULL,
+       checksum TEXT NOT NULL, storage_url TEXT NOT NULL,
+       status TEXT NOT NULL DEFAULT 'ready', status_reason TEXT,
+       embed_model TEXT, publisher_id TEXT,
+       verified INTEGER NOT NULL DEFAULT 0,
+       downloads_count INTEGER NOT NULL DEFAULT 0, license TEXT,
+       description TEXT, updated_at TEXT NOT NULL DEFAULT (datetime('now')))`,
+  ).run();
+}
+
 describe("migration 0008 — Library", () => {
   it("copia MCP, Skills e Memory Buckets dos catálogos antigos, agrupa versões e é idempotente", async () => {
+    await createLegacyCatalogs();
     await env.DB.prepare(
       `INSERT INTO mcp_catalog (id, name, description, install_cmd, env_vars, category, catalog_source, stars_count, catalog_status)
        VALUES ('mig/mcp', 'Mig MCP', 'd', 'npx mig', '["TOKEN"]', 'dev', 'official', 7, 'active')`,
