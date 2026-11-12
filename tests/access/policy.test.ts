@@ -30,5 +30,6 @@ describe("access policy", () => {
     expect(resolveAccess("/organizations/invites/accept", "POST")).toBe("free");
     expect(resolveAccess("/auth/login")).toBe("public");
     expect(resolveAccess("/auth/me")).toBe("free");
+    expect(resolveAccess("/oauth/device", "POST")).toBe("free");
   });
 });

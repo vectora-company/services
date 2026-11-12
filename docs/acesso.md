@@ -24,7 +24,6 @@ assinado, o callback de OAuth e a saúde dispensam sessão.
 | --------------------------------------------- | ----- | -------------------------------------------------- |
 | `/remote-relay/*`                             | pro   | relay remoto: direito de uso, sessões e auditoria  |
 | `POST /organizations`                         | pro   | criar uma organização (quem cria vira o dono)      |
-| `/oauth/device`                               | pro   | device flow que liga a conta ao gateway            |
 | `/oauth/integrations/providers`               | pro   | provedores de integração disponíveis               |
 | `/oauth/integrations/:provider/start`         | pro   | início do OAuth central de GitHub, GitLab e Google |
 | `/oauth/integrations/:provider/result/:state` | pro   | entrega do resultado do OAuth ao app               |
@@ -42,6 +41,7 @@ transferência de propriedade exige que o novo dono tenha Pro.
 | ------------------ | ----- | ------------------------------------------------------------------- |
 | `/auth/logout`     | free  | encerra a sessão                                                    |
 | `/auth/me`         | free  | dados da conta logada                                               |
+| `/oauth/device`    | free  | login do app pelo navegador (device flow com o Vectora token)       |
 | `/profile/*`       | free  | nome, país e idioma                                                 |
 | `/billing/*`       | free  | assinatura, checkout e portal                                       |
 | `/license/*`       | free  | portal, rotação, status e histórico do Vectora token                |

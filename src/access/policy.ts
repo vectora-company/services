@@ -47,6 +47,8 @@ export const ACCESS_POLICY: readonly AccessRule[] = [
   // free (login)
   { path: "/auth/logout", access: "free" },
   { path: "/auth/me", access: "free" },
+  // Login do app pelo navegador: entrega o Vectora token da conta ao app.
+  { path: "/oauth/device", access: "free" },
   { path: "/profile/*", access: "free" },
   { path: "/billing/*", access: "free" },
   { path: "/license/*", access: "free" },
@@ -66,7 +68,6 @@ export const ACCESS_POLICY: readonly AccessRule[] = [
   { path: "/organizations", method: "POST", access: "pro" },
   { path: "/organizations/*", access: "free" },
   { path: "/remote-relay/*", access: "pro" },
-  { path: "/oauth/device", access: "pro" },
   { path: "/oauth/integrations/providers", access: "pro" },
   { path: "/oauth/integrations/:provider/start", access: "pro" },
   { path: "/oauth/integrations/:provider/result/:state", access: "pro" },

@@ -198,6 +198,24 @@ describe("fetch dispatch by hostname", () => {
     );
   });
 
+  it("lets a Free account log the app in through the device flow", async () => {
+    const freeToken = await createSubscription("free");
+    const res = await worker.fetch(
+      new Request("https://services.vectora.company/oauth/device", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${freeToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ state: "s1" }),
+      }),
+      env,
+      createExecutionContext(),
+    );
+    expect(res.status).not.toBe(403);
+    expect(res.status).not.toBe(401);
+  });
+
   it("routes any other host to the services app", async () => {
     const ctx = createExecutionContext();
     const req = new Request("https://services.vectora.company/health");

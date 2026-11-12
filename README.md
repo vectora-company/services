@@ -71,7 +71,7 @@ handler):
   (email+senha → token, usado pelo backend Python), `portal` (mesma lógica
   de `/billing/portal`, mas autenticado pelo token em vez de sessão — é a
   rota que o backend Python chama).
-- `/oauth/*` — **Pro**, exceto o `callback` do provedor (público, validado pelo state). Device flow que conecta a conta vectora.company ao gateway e OAuth central das integrações.
+- `/oauth/*` — `POST /oauth/device` é **Free** (login do app pelo navegador, que entrega o Vectora token ao app); o OAuth central das integrações (GitHub, GitLab, Google) é **Pro**, exceto o `callback` do provedor (público, validado pelo state).
 - `/gdpr/*` — **Free.** Soft-delete + Cron Trigger diário que só enfileira 1 job
   `gdpr_delete_user` por usuário expirado (hard-delete de verdade acontece
   no consumer, `hardDeleteOneUser`).
