@@ -1,18 +1,16 @@
 import { recordAudit, type AuditAction } from "../audit/store";
 import {
-  EntitlementSchema,
-  evaluateEntitlement,
-  type Entitlement,
-  type EntitlementDecision,
-  type EntitlementFeature,
+  RelayGrantSchema,
+  evaluateRelayGrant,
+  type RelayGrant,
+  type RelayGrantDecision,
 } from "../contracts";
-import { revokeFeatureSessions, type RevokeReason } from "./sessions";
+import { revokeRelaySessions, type RevokeReason } from "./sessions";
 
-interface EntitlementRow {
+interface RelayGrantRow {
   account_id: string;
   organization_id: string | null;
-  feature: EntitlementFeature;
-  status: Entitlement["status"];
+  status: RelayGrant["status"];
   valid_from: string;
   valid_until: string;
   revision: number;
@@ -23,28 +21,26 @@ interface EntitlementRow {
 export interface GrantInput {
   accountId: string;
   organizationId: string | null;
-  feature: EntitlementFeature;
-  status?: Entitlement["status"];
+  status?: RelayGrant["status"];
   validFrom: string;
   validUntil: string;
-  limits: Entitlement["limits"];
+  limits: RelayGrant["limits"];
   /** Quem concedeu; fica na trilha de auditoria. */
   actorId?: string | null;
   /** Origem do registro; a concessão por administrador é `manual`. */
   source?: "manual" | "subscription";
 }
 
-function toEntitlement(row: EntitlementRow): Entitlement {
-  const limits: Entitlement["limits"] = {};
+function toRelayGrant(row: RelayGrantRow): RelayGrant {
+  const limits: RelayGrant["limits"] = {};
   if (row.max_concurrent_sessions !== null) {
     limits.maxConcurrentSessions = row.max_concurrent_sessions;
   }
   if (row.max_devices !== null) limits.maxDevices = row.max_devices;
-  return EntitlementSchema.parse({
+  return RelayGrantSchema.parse({
     schemaVersion: 1,
     accountId: row.account_id,
     organizationId: row.organization_id,
-    feature: row.feature,
     status: row.status,
     validFrom: row.valid_from,
     validUntil: row.valid_until,
@@ -53,39 +49,37 @@ function toEntitlement(row: EntitlementRow): Entitlement {
   });
 }
 
-/** Entitlement da conta (ou da organização) para um recurso, ou `null`. */
-export async function getEntitlement(
+/** RelayGrant da conta (ou da organização) para um recurso, ou `null`. */
+export async function getRelayGrant(
   db: D1Database,
   accountId: string,
   organizationId: string | null,
-  feature: EntitlementFeature,
-): Promise<Entitlement | null> {
+): Promise<RelayGrant | null> {
   const row = await db
     .prepare(
-      `SELECT account_id, organization_id, feature, status, valid_from,
+      `SELECT account_id, organization_id, status, valid_from,
               valid_until, revision, max_concurrent_sessions, max_devices
-         FROM entitlements
-        WHERE account_id = ? AND COALESCE(organization_id, '') = ? AND feature = ?`,
+         FROM relay_grants
+        WHERE account_id = ? AND COALESCE(organization_id, '') = ?`,
     )
-    .bind(accountId, organizationId ?? "", feature)
-    .first<EntitlementRow>();
-  return row ? toEntitlement(row) : null;
+    .bind(accountId, organizationId ?? "")
+    .first<RelayGrantRow>();
+  return row ? toRelayGrant(row) : null;
 }
 
 /**
- * Concede ou substitui o entitlement de um recurso. Cada concessão sobe a
+ * Concede ou substitui o grant de um recurso. Cada concessão sobe a
  * revisão em um; a primeira começa em 1. Valida os dados pelo contrato antes
  * de gravar.
  */
-export async function grantEntitlement(
+export async function saveRelayGrant(
   db: D1Database,
   input: GrantInput,
-): Promise<Entitlement> {
-  const candidate = EntitlementSchema.parse({
+): Promise<RelayGrant> {
+  const candidate = RelayGrantSchema.parse({
     schemaVersion: 1,
     accountId: input.accountId,
     organizationId: input.organizationId,
-    feature: input.feature,
     status: input.status ?? "active",
     validFrom: input.validFrom,
     validUntil: input.validUntil,
@@ -104,21 +98,20 @@ export async function grantEntitlement(
     .first();
   if (!account) throw new Error("conta inexistente");
 
-  const existing = await getEntitlement(
+  const existing = await getRelayGrant(
     db,
     candidate.accountId,
     candidate.organizationId,
-    candidate.feature,
   );
   const revision = (existing?.revision ?? 0) + 1;
 
   await db
     .prepare(
-      `INSERT INTO entitlements
-         (id, account_id, organization_id, feature, status, valid_from,
+      `INSERT INTO relay_grants
+         (id, account_id, organization_id, status, valid_from,
           valid_until, revision, max_concurrent_sessions, max_devices, source)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT (account_id, COALESCE(organization_id, ''), feature)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT (account_id, COALESCE(organization_id, ''))
        DO UPDATE SET status = excluded.status,
                      valid_from = excluded.valid_from,
                      valid_until = excluded.valid_until,
@@ -132,7 +125,6 @@ export async function grantEntitlement(
       crypto.randomUUID(),
       candidate.accountId,
       candidate.organizationId,
-      candidate.feature,
       candidate.status,
       candidate.validFrom,
       candidate.validUntil,
@@ -143,18 +135,17 @@ export async function grantEntitlement(
     )
     .run();
 
-  const stored = await getEntitlement(
+  const stored = await getRelayGrant(
     db,
     candidate.accountId,
     candidate.organizationId,
-    candidate.feature,
   );
-  if (!stored) throw new Error("falha ao gravar o entitlement");
+  if (!stored) throw new Error("falha ao gravar o grant");
   await afterChange(db, existing, stored, input.actorId ?? null, new Date());
   return stored;
 }
 
-function isReduction(before: Entitlement, after: Entitlement): boolean {
+function isReduction(before: RelayGrant, after: RelayGrant): boolean {
   const tighter = (a?: number, b?: number) =>
     b !== undefined && (a === undefined || b < a);
   return (
@@ -169,48 +160,45 @@ function isReduction(before: Entitlement, after: Entitlement): boolean {
 
 /**
  * Registra a mudança na auditoria e derruba as sessões que dependiam do
- * entitlement anterior quando o novo não libera mais o recurso ou libera menos.
+ * grant anterior quando o novo não libera mais o recurso ou libera menos.
  */
 async function afterChange(
   db: D1Database,
-  before: Entitlement | null,
-  after: Entitlement,
+  before: RelayGrant | null,
+  after: RelayGrant,
   actorId: string | null,
   now: Date,
 ): Promise<void> {
-  const decision = evaluateEntitlement(after, after.feature, now);
+  const decision = evaluateRelayGrant(after, now);
   let action: AuditAction;
   let reason: RevokeReason | null = null;
   if (!decision.allowed) {
     switch (decision.reason) {
       case "revoked":
-        action = "entitlement.revoked";
-        reason = "entitlement_revoked";
+        action = "relay_grant.revoked";
+        reason = "grant_revoked";
         break;
       case "suspended":
-        action = "entitlement.suspended";
-        reason = "entitlement_suspended";
+        action = "relay_grant.suspended";
+        reason = "grant_suspended";
         break;
       case "expired":
-        action = "entitlement.expired";
-        reason = "entitlement_expired";
+        action = "relay_grant.expired";
+        reason = "grant_expired";
         break;
       default:
-        action = "entitlement.changed";
-        reason = "entitlement_revoked";
+        action = "relay_grant.changed";
+        reason = "grant_revoked";
     }
-  } else if (
-    before &&
-    evaluateEntitlement(before, before.feature, now).allowed
-  ) {
+  } else if (before && evaluateRelayGrant(before, now).allowed) {
     if (isReduction(before, after)) {
-      action = "entitlement.changed";
-      reason = "entitlement_downgraded";
+      action = "relay_grant.changed";
+      reason = "grant_downgraded";
     } else {
-      action = "entitlement.renewed";
+      action = "relay_grant.renewed";
     }
   } else {
-    action = "entitlement.granted";
+    action = "relay_grant.granted";
   }
 
   await recordAudit(db, {
@@ -218,149 +206,127 @@ async function afterChange(
     actorId,
     accountId: after.accountId,
     organizationId: after.organizationId,
-    feature: after.feature,
     detail: {
       revision: after.revision,
       status: after.status,
       validUntil: after.validUntil,
     },
   });
-  if (reason) await revokeForEntitlement(db, after, reason);
+  if (reason) await revokeForRelayGrant(db, after, reason);
 }
 
-async function revokeForEntitlement(
+async function revokeForRelayGrant(
   db: D1Database,
-  entitlement: Entitlement,
+  grant: RelayGrant,
   reason: RevokeReason,
 ): Promise<number> {
-  return revokeFeatureSessions(
+  return revokeRelaySessions(
     db,
-    entitlement.organizationId
+    grant.organizationId
       ? {
           kind: "organization",
-          organizationId: entitlement.organizationId,
-          feature: entitlement.feature,
+          organizationId: grant.organizationId,
         }
       : {
           kind: "account",
-          accountId: entitlement.accountId,
-          feature: entitlement.feature,
+          accountId: grant.accountId,
         },
     reason,
   );
 }
 
 /**
- * Marca como expirados os entitlements ativos cuja validade terminou,
+ * Marca como expirados os grants ativos cuja validade terminou,
  * registrando a expiração e derrubando as sessões dependentes. Devolve quantos
  * mudaram. Pensado para o cron.
  */
-export async function expireDueEntitlements(
+export async function expireDueRelayGrants(
   db: D1Database,
   now: Date = new Date(),
 ): Promise<number> {
   const { results } = await db
     .prepare(
-      `SELECT account_id, organization_id, feature FROM entitlements
+      `SELECT account_id, organization_id FROM relay_grants
         WHERE status = 'active' AND valid_until <= ?`,
     )
     .bind(now.toISOString())
     .all<{
       account_id: string;
       organization_id: string | null;
-      feature: EntitlementFeature;
     }>();
   let changed = 0;
   for (const row of results) {
     const claimed = await db
       .prepare(
-        `UPDATE entitlements
+        `UPDATE relay_grants
             SET status = 'expired', revision = revision + 1, updated_at = datetime('now')
-          WHERE account_id = ? AND COALESCE(organization_id, '') = ? AND feature = ?
+          WHERE account_id = ? AND COALESCE(organization_id, '') = ?
             AND status = 'active' AND valid_until <= ?`,
       )
-      .bind(
-        row.account_id,
-        row.organization_id ?? "",
-        row.feature,
-        now.toISOString(),
-      )
+      .bind(row.account_id, row.organization_id ?? "", now.toISOString())
       .run();
     if (claimed.meta.changes !== 1) continue;
-    const entitlement = await getEntitlement(
-      db,
-      row.account_id,
-      row.organization_id,
-      row.feature,
-    );
-    if (!entitlement) continue;
+    const grant = await getRelayGrant(db, row.account_id, row.organization_id);
+    if (!grant) continue;
     await recordAudit(db, {
-      action: "entitlement.expired",
-      accountId: entitlement.accountId,
-      organizationId: entitlement.organizationId,
-      feature: entitlement.feature,
+      action: "relay_grant.expired",
+      accountId: grant.accountId,
+      organizationId: grant.organizationId,
       detail: {
-        revision: entitlement.revision,
-        validUntil: entitlement.validUntil,
+        revision: grant.revision,
+        validUntil: grant.validUntil,
       },
     });
-    await revokeForEntitlement(db, entitlement, "entitlement_expired");
+    await revokeForRelayGrant(db, grant, "grant_expired");
     changed += 1;
   }
   return changed;
 }
 
-export interface EntitlementOutcome {
-  decision: EntitlementDecision;
-  entitlement: Entitlement | null;
+export interface RelayGrantOutcome {
+  decision: RelayGrantDecision;
+  grant: RelayGrant | null;
 }
 
 /** Decisão do servidor para a conta, com o registro que a sustenta. */
-export async function decideEntitlement(
+export async function decideRelayGrant(
   db: D1Database,
   accountId: string,
-  feature: EntitlementFeature,
   now: Date,
-): Promise<EntitlementOutcome> {
-  const entitlement = await getEntitlement(db, accountId, null, feature);
+): Promise<RelayGrantOutcome> {
+  const grant = await getRelayGrant(db, accountId, null);
   return {
-    decision: evaluateEntitlement(entitlement, feature, now),
-    entitlement,
+    decision: evaluateRelayGrant(grant, now),
+    grant,
   };
 }
 
-/** Entitlement de uma organização para um recurso, ou `null`. */
-export async function getOrganizationEntitlement(
+/** RelayGrant de uma organização para um recurso, ou `null`. */
+export async function getOrganizationRelayGrant(
   db: D1Database,
   organizationId: string,
-  feature: EntitlementFeature,
-): Promise<Entitlement | null> {
+): Promise<RelayGrant | null> {
   const row = await db
     .prepare(
-      `SELECT account_id, organization_id, feature, status, valid_from,
+      `SELECT account_id, organization_id, status, valid_from,
               valid_until, revision, max_concurrent_sessions, max_devices
-         FROM entitlements
-        WHERE organization_id = ? AND feature = ?`,
+         FROM relay_grants
+        WHERE organization_id = ?`,
     )
-    .bind(organizationId, feature)
-    .first<EntitlementRow>();
-  return row ? toEntitlement(row) : null;
+    .bind(organizationId)
+    .first<RelayGrantRow>();
+  return row ? toRelayGrant(row) : null;
 }
 
 /** Decisão do servidor para uma organização, com o registro que a sustenta. */
-export async function decideOrganizationEntitlement(
+export async function decideOrganizationRelayGrant(
   db: D1Database,
   organizationId: string,
-  feature: EntitlementFeature,
   now: Date,
-): Promise<EntitlementOutcome> {
-  const entitlement = await getOrganizationEntitlement(
-    db,
-    organizationId,
-    feature,
-  );
+): Promise<RelayGrantOutcome> {
+  const grant = await getOrganizationRelayGrant(db, organizationId);
   return {
-    decision: evaluateEntitlement(entitlement, feature, now),
-    entitlement,
+    decision: evaluateRelayGrant(grant, now),
+    grant,
   };
 }

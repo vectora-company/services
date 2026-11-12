@@ -1,20 +1,16 @@
 import { z } from "zod";
 import { IdSchema, TimestampSchema } from "./version";
 
-export const EntitlementFeatureSchema = z.enum(["remote_relay"]);
-export type EntitlementFeature = z.infer<typeof EntitlementFeatureSchema>;
-
 /**
  * Direito versionado de uma conta ou organização a um recurso. O servidor
  * decide a partir deste registro; nenhuma flag enviada pelo cliente concede
  * acesso.
  */
-export const EntitlementSchema = z
+export const RelayGrantSchema = z
   .object({
     schemaVersion: z.literal(1),
     accountId: IdSchema,
     organizationId: IdSchema.nullable(),
-    feature: EntitlementFeatureSchema,
     status: z.enum(["active", "expired", "revoked", "suspended"]),
     validFrom: TimestampSchema,
     validUntil: TimestampSchema,
@@ -28,16 +24,15 @@ export const EntitlementSchema = z
   })
   .strict();
 
-export type Entitlement = z.infer<typeof EntitlementSchema>;
+export type RelayGrant = z.infer<typeof RelayGrantSchema>;
 
-export type EntitlementDecision =
+export type RelayGrantDecision =
   | { allowed: true }
   | {
       allowed: false;
       reason:
         | "missing"
         | "invalid_clock"
-        | "wrong_feature"
         | "revoked"
         | "suspended"
         | "expired"
@@ -45,33 +40,29 @@ export type EntitlementDecision =
     };
 
 /**
- * Decide se o entitlement libera `feature` em `now`. O fim da validade é
+ * Decide se o direito de uso do relay vale em `now`. O fim da validade é
  * exclusivo: no instante `validUntil` o acesso já está expirado.
  */
-export function evaluateEntitlement(
-  entitlement: Entitlement | null,
-  feature: EntitlementFeature,
+export function evaluateRelayGrant(
+  grant: RelayGrant | null,
   now: Date,
-): EntitlementDecision {
+): RelayGrantDecision {
   const instant = now.getTime();
   if (Number.isNaN(instant)) return { allowed: false, reason: "invalid_clock" };
-  if (entitlement === null) return { allowed: false, reason: "missing" };
-  if (entitlement.feature !== feature) {
-    return { allowed: false, reason: "wrong_feature" };
-  }
-  if (entitlement.status === "revoked") {
+  if (grant === null) return { allowed: false, reason: "missing" };
+  if (grant.status === "revoked") {
     return { allowed: false, reason: "revoked" };
   }
-  if (entitlement.status === "suspended") {
+  if (grant.status === "suspended") {
     return { allowed: false, reason: "suspended" };
   }
-  if (entitlement.status === "expired") {
+  if (grant.status === "expired") {
     return { allowed: false, reason: "expired" };
   }
-  if (instant < Date.parse(entitlement.validFrom)) {
+  if (instant < Date.parse(grant.validFrom)) {
     return { allowed: false, reason: "not_yet_valid" };
   }
-  if (instant >= Date.parse(entitlement.validUntil)) {
+  if (instant >= Date.parse(grant.validUntil)) {
     return { allowed: false, reason: "expired" };
   }
   return { allowed: true };

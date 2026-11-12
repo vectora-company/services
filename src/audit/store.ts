@@ -4,12 +4,12 @@
  * além do convidado).
  */
 export type AuditAction =
-  | "entitlement.granted"
-  | "entitlement.renewed"
-  | "entitlement.expired"
-  | "entitlement.revoked"
-  | "entitlement.suspended"
-  | "entitlement.changed"
+  | "relay_grant.granted"
+  | "relay_grant.renewed"
+  | "relay_grant.expired"
+  | "relay_grant.revoked"
+  | "relay_grant.suspended"
+  | "relay_grant.changed"
   | "access.granted"
   | "access.denied"
   | "invite.created"
@@ -28,7 +28,6 @@ export interface AuditInput {
   actorId?: string | null;
   accountId?: string | null;
   organizationId?: string | null;
-  feature?: string | null;
   detail?: Record<string, unknown>;
 }
 
@@ -39,7 +38,6 @@ export interface AuditEvent {
   action: string;
   accountId: string | null;
   organizationId: string | null;
-  feature: string | null;
   detail: Record<string, unknown>;
 }
 
@@ -50,7 +48,6 @@ interface AuditRow {
   action: string;
   account_id: string | null;
   organization_id: string | null;
-  feature: string | null;
   detail: string | null;
 }
 
@@ -58,8 +55,8 @@ export function auditStatement(db: D1Database, input: AuditInput) {
   return db
     .prepare(
       `INSERT INTO audit_events
-         (id, actor_id, action, account_id, organization_id, feature, detail)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+         (id, actor_id, action, account_id, organization_id, detail)
+       VALUES (?, ?, ?, ?, ?, ?)`,
     )
     .bind(
       crypto.randomUUID(),
@@ -67,7 +64,6 @@ export function auditStatement(db: D1Database, input: AuditInput) {
       input.action,
       input.accountId ?? null,
       input.organizationId ?? null,
-      input.feature ?? null,
       input.detail ? JSON.stringify(input.detail) : null,
     );
 }
@@ -95,7 +91,6 @@ function toEvent(row: AuditRow): AuditEvent {
     action: row.action,
     accountId: row.account_id,
     organizationId: row.organization_id,
-    feature: row.feature,
     detail: row.detail
       ? (JSON.parse(row.detail) as Record<string, unknown>)
       : {},
@@ -114,7 +109,7 @@ export async function listAudit(
       : ["account_id", scope.accountId];
   const { results } = await db
     .prepare(
-      `SELECT id, occurred_at, actor_id, action, account_id, organization_id, feature, detail
+      `SELECT id, occurred_at, actor_id, action, account_id, organization_id, detail
          FROM audit_events WHERE ${column} = ?
         ORDER BY occurred_at DESC, rowid DESC LIMIT ?`,
     )

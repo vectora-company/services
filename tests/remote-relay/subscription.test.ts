@@ -1,14 +1,14 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { createSession } from "../../src/auth/session";
-import { entitlements } from "../../src/entitlements/routes";
-import { grantEntitlement } from "../../src/entitlements/store";
+import { remoteRelay } from "../../src/remote-relay/routes";
+import { saveRelayGrant } from "../../src/remote-relay/store";
 import {
   OPEN_ENDED,
   deriveFromSubscription,
-  reconcileSubscriptionEntitlements,
-  syncSubscriptionEntitlements,
-} from "../../src/entitlements/subscription";
+  reconcileSubscriptionRelayGrants,
+  syncSubscriptionRelayGrant,
+} from "../../src/remote-relay/subscription";
 
 const DAY = 24 * 60 * 60 * 1000;
 const iso = (offsetDays: number) =>
@@ -47,15 +47,15 @@ async function makeUser(sub?: {
   return { userId, token: (await createSession(env.DB, userId)).token };
 }
 
-const get = async (actor: Actor, feature = "remote_relay") => {
-  const res = await entitlements.request(
-    `/${feature}`,
+const get = async (actor: Actor) => {
+  const res = await remoteRelay.request(
+    "/",
     { headers: { Authorization: `Bearer ${actor.token}` } },
     env,
   );
   return (await res.json()) as {
     decision: { allowed: boolean; reason?: string };
-    entitlement: { revision: number; status: string } | null;
+    grant: { revision: number; status: string } | null;
   };
 };
 
@@ -129,14 +129,14 @@ describe("deriveFromSubscription", () => {
   });
 });
 
-describe("assinatura Pro vira entitlement", () => {
+describe("assinatura Pro vira grant", () => {
   it("assinante ativo continua com acesso aos recursos pagos, sem subir a revisão à toa", async () => {
     const user = await makeUser({ tier: "pro", status: "active" });
 
     const first = await get(user);
     expect(first.decision).toEqual({ allowed: true });
-    expect(first.entitlement?.revision).toBe(1);
-    expect((await get(user)).entitlement?.revision).toBe(1);
+    expect(first.grant?.revision).toBe(1);
+    expect((await get(user)).grant?.revision).toBe(1);
   });
 
   it("conta free e conta sem assinatura continuam sem acesso", async () => {
@@ -160,7 +160,7 @@ describe("assinatura Pro vira entitlement", () => {
 
     await setSub(trial.userId, `trial_ends_at = '${iso(-1)}'`);
     // a ponta do trial já passou: a conta deixa de ter validade e vira expirada
-    await syncSubscriptionEntitlements(env.DB, trial.userId);
+    await syncSubscriptionRelayGrant(env.DB, trial.userId);
     expect((await get(trial)).decision).toEqual({
       allowed: false,
       reason: "expired",
@@ -169,8 +169,8 @@ describe("assinatura Pro vira entitlement", () => {
 
   it("cancelar a assinatura nega na próxima consulta e derruba as sessões abertas", async () => {
     const user = await makeUser({ tier: "pro", status: "active" });
-    const opened = await entitlements.request(
-      "/remote_relay/sessions",
+    const opened = await remoteRelay.request(
+      "/sessions",
       { method: "POST", headers: { Authorization: `Bearer ${user.token}` } },
       env,
     );
@@ -180,7 +180,7 @@ describe("assinatura Pro vira entitlement", () => {
     await setSub(user.userId, "status = 'canceled', tier = 'free'");
 
     const check = () =>
-      entitlements.request(
+      remoteRelay.request(
         "/sessions/check",
         {
           method: "POST",
@@ -192,8 +192,8 @@ describe("assinatura Pro vira entitlement", () => {
     const first = await check();
     expect(first.status).toBe(403);
     expect(await first.json()).toEqual({
-      error: "entitlement_denied",
-      reason: "entitlement_revoked",
+      error: "grant_denied",
+      reason: "grant_revoked",
     });
     const second = await check();
     expect(second.status).toBe(401);
@@ -213,22 +213,21 @@ describe("assinatura Pro vira entitlement", () => {
 
     const again = await get(user);
     expect(again.decision).toEqual({ allowed: true });
-    expect(again.entitlement?.revision).toBe(3);
+    expect(again.grant?.revision).toBe(3);
   });
 
   it("concessão manual não é alterada pela assinatura", async () => {
     const user = await makeUser({ tier: "pro", status: "active" });
-    await grantEntitlement(env.DB, {
+    await saveRelayGrant(env.DB, {
       accountId: user.userId,
       organizationId: null,
-      feature: "remote_relay",
       status: "suspended",
       validFrom: iso(-1),
       validUntil: iso(30),
       limits: {},
     });
 
-    expect(await syncSubscriptionEntitlements(env.DB, user.userId)).toBe(0);
+    expect(await syncSubscriptionRelayGrant(env.DB, user.userId)).toBe(0);
     expect((await get(user)).decision).toEqual({
       allowed: false,
       reason: "suspended",
@@ -236,7 +235,7 @@ describe("assinatura Pro vira entitlement", () => {
   });
 });
 
-describe("reconcileSubscriptionEntitlements", () => {
+describe("reconcileSubscriptionRelayGrants", () => {
   it("migra todos os assinantes Pro, é idempotente e depois acompanha o cancelamento", async () => {
     const pros = await Promise.all(
       Array.from({ length: 4 }, () =>
@@ -245,9 +244,9 @@ describe("reconcileSubscriptionEntitlements", () => {
     );
     const free = await makeUser({ tier: "free", status: "active" });
 
-    const first = await reconcileSubscriptionEntitlements(env.DB);
+    const first = await reconcileSubscriptionRelayGrants(env.DB);
     expect(first).toBeGreaterThanOrEqual(4);
-    expect(await reconcileSubscriptionEntitlements(env.DB)).toBe(0);
+    expect(await reconcileSubscriptionRelayGrants(env.DB)).toBe(0);
 
     for (const user of pros) {
       expect((await get(user)).decision).toEqual({ allowed: true });
@@ -256,7 +255,7 @@ describe("reconcileSubscriptionEntitlements", () => {
 
     const [canceled] = pros;
     await setSub(canceled!.userId, "status = 'canceled', tier = 'free'");
-    expect(await reconcileSubscriptionEntitlements(env.DB)).toBe(1);
+    expect(await reconcileSubscriptionRelayGrants(env.DB)).toBe(1);
     expect((await get(canceled!)).decision.allowed).toBe(false);
     expect((await get(pros[1]!)).decision.allowed).toBe(true);
   });

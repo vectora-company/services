@@ -17,11 +17,10 @@ export const devicePrincipal = {
   hostId: "host_01",
 } as const;
 
-export const entitlement = {
+export const grant = {
   schemaVersion: 1,
   accountId: "acc_01",
   organizationId: null,
-  feature: "remote_relay",
   status: "active",
   validFrom: "2026-01-01T00:00:00.000Z",
   validUntil: "2027-01-01T00:00:00.000Z",
@@ -76,7 +75,7 @@ export const session = {
   hostId: "host_01",
   deviceId: "dev_01",
   accountId: "acc_01",
-  entitlementRevision: 7,
+  grantRevision: 7,
   createdAt: NOW,
   expiresAt: "2026-11-05T13:00:00.000Z",
 } as const;

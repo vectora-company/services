@@ -360,21 +360,6 @@ def _upgrade_d1_schema(
     criadas durante o deploy.
     """
     columns: tuple[tuple[str, str, str], ...] = (
-        ("issues", "github_repo", "TEXT"),
-        ("issues", "github_number", "INTEGER"),
-        ("issues", "github_url", "TEXT"),
-        ("issues", "github_sync_state", "TEXT NOT NULL DEFAULT 'pending'"),
-        ("issues", "github_sync_error", "TEXT"),
-        ("issues", "core_repo", "TEXT"),
-        ("issues", "core_number", "INTEGER"),
-        ("issues", "core_url", "TEXT"),
-        ("issues", "approved_at", "TEXT"),
-        ("issues", "approved_by", "TEXT"),
-        ("issues", "promotion_lease_until", "TEXT"),
-        ("issues", "promotion_operation_token", "TEXT"),
-        ("issues", "response_version", "INTEGER NOT NULL DEFAULT 0"),
-        ("issues", "response_sync_lease_until", "TEXT"),
-        ("issues", "response_sync_operation_token", "TEXT"),
         ("rag_packages", "package_name", "TEXT"),
         ("rag_packages", "version", "TEXT NOT NULL DEFAULT '0.0.1'"),
         ("rag_packages", "status", "TEXT NOT NULL DEFAULT 'ready'"),
@@ -411,10 +396,6 @@ def _upgrade_d1_schema(
         ("mcp_catalog", "last_seen_at", "TEXT"),
         ("mcp_catalog", "catalog_status", "TEXT NOT NULL DEFAULT 'active'"),
         ("mcp_catalog", "updated_at", "TEXT"),
-        ("issue_comments", "updated_at", "TEXT"),
-        ("issue_comments", "deleted_at", "TEXT"),
-        ("github_webhook_deliveries", "attempt_token", "TEXT"),
-        ("github_webhook_deliveries", "lease_until", "TEXT"),
     )
     if tables_filter is not None:
         columns = tuple(row for row in columns if row[0] in tables_filter)
@@ -599,19 +580,6 @@ def _action_prod(target, source, env):
         # O upgrade aditivo só roda depois das migrations, que criam as
         # tabelas auxiliares consultadas pelo preflight.
         _upgrade_d1_schema(log)
-        _run(
-            [
-                WRANGLER,
-                "d1",
-                "execute",
-                "vectora-db",
-                "--remote",
-                "--command",
-                "CREATE UNIQUE INDEX IF NOT EXISTS idx_issues_github_identity ON issues(github_repo, github_number) WHERE github_repo IS NOT NULL AND github_number IS NOT NULL",
-            ],
-            log=log,
-            cwd=SERVICES,
-        )
         _run([WRANGLER, "deploy"], log=log, cwd=SERVICES)
     print("\n>> deploy de produção concluído: services (Cloudflare Worker)")
     print(">> log completo em .scons-logs/prod.txt")

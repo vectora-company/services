@@ -1,5 +1,5 @@
 export * from "./device";
-export * from "./entitlement";
+export * from "./relay-grant";
 export * from "./events";
 export * from "./identity";
 export * from "./session";

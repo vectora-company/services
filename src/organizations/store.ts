@@ -168,7 +168,7 @@ export async function removeMember(
 
 /**
  * Passa a propriedade de `fromUserId` para `toUserId` e leva junto o dono dos
- * entitlements da organização, tudo numa só operação.
+ * grants da organização, tudo numa só operação.
  */
 export async function transferOwnership(
   db: D1Database,
@@ -191,7 +191,7 @@ export async function transferOwnership(
       .bind(organizationId, toUserId),
     db
       .prepare(
-        `UPDATE entitlements SET account_id = ?, updated_at = datetime('now')
+        `UPDATE relay_grants SET account_id = ?, updated_at = datetime('now')
           WHERE organization_id = ?`,
       )
       .bind(toUserId, organizationId),

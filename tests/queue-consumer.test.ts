@@ -106,28 +106,6 @@ describe("handleQueue — vectora-jobs / update_telemetry", () => {
   });
 });
 
-describe("handleQueue — vectora-jobs / telemetry_ingest", () => {
-  it("chama recordTelemetryEvent (grava em telemetry_events)", async () => {
-    const batch = fakeBatch("vectora-jobs", [
-      {
-        type: "telemetry_ingest",
-        source: "vectora-app",
-        eventType: "crash",
-        payload: { stack: "boom" },
-      },
-    ]);
-    await handleQueue(batch, env);
-
-    expect(batch.messages[0]!.ack).toHaveBeenCalledOnce();
-    const row = await env.DB.prepare(
-      "SELECT source, event_type FROM telemetry_events WHERE source = ? AND event_type = ?",
-    )
-      .bind("vectora-app", "crash")
-      .first();
-    expect(row).toMatchObject({ source: "vectora-app", event_type: "crash" });
-  });
-});
-
 describe("handleQueue — vectora-jobs / rag_reindex", () => {
   it("chama processRagReindex (marca o pacote como failed)", async () => {
     const packageId = crypto.randomUUID();

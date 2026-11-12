@@ -1,7 +1,7 @@
 # Security Policy
 
 This policy covers the `vectora-services` Cloudflare Worker: gateway, updates,
-auth, billing, license, GDPR, API keys, issues, memory buckets, registry and
+auth, billing, license, GDPR, profile, waitlist, memory buckets, registry, remote relay, organizations and
 telemetry.
 
 ## Reporting a Vulnerability

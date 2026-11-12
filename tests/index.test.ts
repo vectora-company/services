@@ -110,7 +110,7 @@ describe("fetch dispatch by hostname", () => {
     expect(await res.text()).toBe("unknown channel");
   });
 
-  it("requires Pro for customer APIs while leaving health and updates public", async () => {
+  it("requires login on customer APIs while leaving health, login and updates public", async () => {
     const anonymous = await worker.fetch(
       new Request("https://services.vectora.company/registry/mcp"),
       env,
@@ -120,25 +120,16 @@ describe("fetch dispatch by hostname", () => {
     expect(await anonymous.json()).toEqual({ error: "unauthorized" });
 
     const freeToken = await createSubscription("free");
-    const free = await worker.fetch(
-      new Request("https://services.vectora.company/registry/mcp", {
-        headers: { Authorization: `Bearer ${freeToken}` },
-      }),
-      env,
-      createExecutionContext(),
-    );
-    expect(free.status).toBe(403);
-    expect(await free.json()).toEqual({ error: "pro_required" });
-
-    const proToken = await createSubscription("pro");
-    const pro = await worker.fetch(
-      new Request("https://services.vectora.company/registry/mcp", {
-        headers: { Authorization: `Bearer ${proToken}` },
-      }),
-      env,
-      createExecutionContext(),
-    );
-    expect(pro.status).toBe(200);
+    for (const path of ["/registry/mcp", "/memory-buckets"]) {
+      const free = await worker.fetch(
+        new Request(`https://services.vectora.company${path}`, {
+          headers: { Authorization: `Bearer ${freeToken}` },
+        }),
+        env,
+        createExecutionContext(),
+      );
+      expect(free.status, path).toBe(200);
+    }
 
     const health = await worker.fetch(
       new Request("https://services.vectora.company/health"),
@@ -155,9 +146,21 @@ describe("fetch dispatch by hostname", () => {
     );
     expect(update.status).toBe(404);
     expect(await update.text()).toBe("unknown channel");
+
+    const login = await worker.fetch(
+      new Request("https://services.vectora.company/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      }),
+      env,
+      createExecutionContext(),
+    );
+    expect(login.status).not.toBe(401);
+    expect(login.status).not.toBe(403);
   });
 
-  it("authorizes Vectora tokens on Pro customer APIs", async () => {
+  it("accepts Vectora tokens on Free customer APIs", async () => {
     const freeToken = await createVectoraToken("free");
     const free = await worker.fetch(
       new Request("https://services.vectora.company/registry/mcp", {
@@ -166,88 +169,32 @@ describe("fetch dispatch by hostname", () => {
       env,
       createExecutionContext(),
     );
-    expect(free.status).toBe(403);
-    expect(await free.json()).toEqual({ error: "pro_required" });
-
-    const freeTelemetry = await worker.fetch(
-      new Request("https://services.vectora.company/telemetry/ingest", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${freeToken}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          source: "vectora-app",
-          eventType: "startup",
-        }),
-      }),
-      env,
-      createExecutionContext(),
-    );
-    expect(freeTelemetry.status).toBe(403);
-    expect(await freeTelemetry.json()).toEqual({ error: "pro_required" });
-
-    const proToken = await createVectoraToken("pro");
-    const pro = await worker.fetch(
-      new Request("https://services.vectora.company/registry/mcp", {
-        headers: { Authorization: `Bearer ${proToken}` },
-      }),
-      env,
-      createExecutionContext(),
-    );
-    expect(pro.status).toBe(200);
+    expect(free.status).toBe(200);
   });
 
-  it("requires Pro for issue operations while keeping intake assets and waitlist public", async () => {
-    const anonymous = await worker.fetch(
-      new Request("https://services.vectora.company/issues"),
-      env,
-      createExecutionContext(),
-    );
-    expect(anonymous.status).toBe(401);
-
+  it("requires Pro only on hosted capabilities", async () => {
     const freeToken = await createSubscription("free");
-    const free = await worker.fetch(
-      new Request("https://services.vectora.company/issues", {
-        headers: { Authorization: `Bearer ${freeToken}` },
-      }),
-      env,
-      createExecutionContext(),
-    );
-    expect(free.status).toBe(403);
-    expect(await free.json()).toEqual({ error: "pro_required" });
-
     const proToken = await createSubscription("pro");
-    const pro = await worker.fetch(
-      new Request("https://services.vectora.company/issues", {
-        headers: { Authorization: `Bearer ${proToken}` },
-      }),
-      env,
-      createExecutionContext(),
-    );
-    expect(pro.status).toBe(200);
-    expect(Array.isArray(await pro.json())).toBe(true);
+    for (const path of ["/organizations"]) {
+      const free = await worker.fetch(
+        new Request(`https://services.vectora.company${path}`, {
+          headers: { Authorization: `Bearer ${freeToken}` },
+        }),
+        env,
+        createExecutionContext(),
+      );
+      expect(free.status, path).toBe(403);
+      expect(await free.json()).toEqual({ error: "pro_required" });
 
-    const waitlist = await worker.fetch(
-      new Request("https://services.vectora.company/issues/waitlist", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: "person@example.com" }),
-      }),
-      env,
-      createExecutionContext(),
-    );
-    expect(waitlist.status).not.toBe(401);
-    expect(waitlist.status).not.toBe(403);
-
-    const asset = await worker.fetch(
-      new Request(
-        "https://services.vectora.company/issues/files/issues/missing/file.png",
-      ),
-      env,
-      createExecutionContext(),
-    );
-    expect(asset.status).toBe(404);
+      const pro = await worker.fetch(
+        new Request(`https://services.vectora.company${path}`, {
+          headers: { Authorization: `Bearer ${proToken}` },
+        }),
+        env,
+        createExecutionContext(),
+      );
+      expect(pro.status, path).toBe(200);
+    }
   });
 
   it("routes any other host to the services app", async () => {

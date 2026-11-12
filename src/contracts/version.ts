@@ -14,7 +14,7 @@ export interface VersionRange {
  */
 export const CONTRACT_VERSIONS = {
   identity: { min: 1, max: 1 },
-  entitlement: { min: 1, max: 1 },
+  relayGrant: { min: 1, max: 1 },
   device: { min: 1, max: 1 },
   session: { min: 1, max: 1 },
   events: { min: 1, max: 1 },

@@ -2,7 +2,7 @@
 
 Cloudflare Worker único (Hono + D1 + R2 + KV + filas + Durable Objects) que
 serve o gateway de OAuth/webhooks do app desktop, a distribuição de updates e
-auth/billing/license/GDPR/api-keys/issues/memory-buckets/registry. Detalhes de
+auth/billing/license/GDPR/profile/memory-buckets/registry/relay remoto/organizações. Detalhes de
 rotas, bindings e secrets estão no [README](README.md).
 
 ## Comandos
@@ -22,9 +22,9 @@ uv run ruff check utils          # lint do tooling
   resto cai no app Hono único.
 - `src/gateway/`: `ExportedHandler` cru (upgrade de WebSocket + Durable Object
   não combina com o roteador do Hono); intencional, não um desvio a corrigir.
-- Demais módulos (`auth`, `billing`, `license`, `gdpr`, `api-keys`, `issues`,
-  `memory-buckets`, `registry`, `telemetry`, `updates`, `oauth`, `profile`,
-  `admin`): um router Hono por responsabilidade, sobre D1.
+- Demais módulos (`auth`, `billing`, `license`, `gdpr`, `waitlist`,
+  `memory-buckets`, `registry`, `updates`, `oauth`, `profile`, `admin`,
+  `remote-relay`, `organizations`, `access`): um router Hono por responsabilidade, sobre D1.
 - `src/queue-consumer.ts`: consumers das filas de e-mail e de jobs.
 - `migrations/`: `0001_schema.sql` inicializa apenas um D1 vazio; mudanças de
   schema são arquivos numerados, aplicados pelo ledger do Wrangler.
@@ -33,6 +33,11 @@ uv run ruff check utils          # lint do tooling
   app; uma mudança vale nos dois.
 
 ## Padrões de engenharia (vinculantes)
+
+0. **Toda rota declara o nível de acesso.** Público, Free, admin ou Pro, em
+   `src/access/policy.ts` e em `docs/acesso.md`. Free exige login. Rota sem
+   declaração é recusada em runtime e reprova os testes; Pro nunca é o padrão
+   implícito nem Free é o padrão por esquecimento.
 
 1. **Comentários são documentação, não diário.** Descrevem o que o código faz e
    invariantes não óbvios. Proibido: identificadores de planejamento, histórico
@@ -44,7 +49,7 @@ uv run ruff check utils          # lint do tooling
 4. **Planejamento mora em markdown, código mora em código.** Sem stubs, mocks
    em código de produção ou comentários sobre o que ainda falta.
 5. **Auth-first.** Toda rota nova declara a própria autenticação; rotas
-   públicas (gateway por token, updates, telemetria) são exceção explícita e
+   públicas (gateway por token, updates) são exceção explícita e
    testada. D1 não tem RLS: a autorização é código em cada handler.
 6. **Entrada é não confiável.** Corpo, query, headers e payloads de webhook
    passam por `zod`; assinatura de webhook é verificada antes de qualquer

@@ -23,7 +23,7 @@ const workerOptions = {
       // com secret vazio/ausente. Fixar aqui mantém os testes herméticos — sem
       // este pin, o TURNSTILE_SECRET_KEY real do `.env` do dev vaza pro worker
       // de teste e a verificação do token fake ("test-token") bate no
-      // siteverify e falha (signup/login/issues/waitlist viram 400).
+      // siteverify e falha (signup/login/waitlist viram 400).
       TURNSTILE_SECRET_KEY: "",
       // 32 bytes fixos (não usado em produção) — só pros testes de
       // workerd SQLite permanece bloqueado no Windows após o fetch ao DO,

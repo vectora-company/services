@@ -1,12 +1,12 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { createSession } from "../../src/auth/session";
-import { entitlements } from "../../src/entitlements/routes";
+import { remoteRelay } from "../../src/remote-relay/routes";
 import {
-  decideEntitlement,
-  getEntitlement,
-  grantEntitlement,
-} from "../../src/entitlements/store";
+  decideRelayGrant,
+  getRelayGrant,
+  saveRelayGrant,
+} from "../../src/remote-relay/store";
 
 const DAY = 24 * 60 * 60 * 1000;
 const iso = (offsetDays: number) =>
@@ -33,24 +33,23 @@ function auth(token: string, json = false): HeadersInit {
 const active = () => ({
   accountId: "",
   organizationId: null,
-  feature: "remote_relay" as const,
   validFrom: iso(-1),
   validUntil: iso(30),
   limits: { maxConcurrentSessions: 2, maxDevices: 5 },
 });
 
-describe("store de entitlements", () => {
+describe("store de grants", () => {
   it("concede, lê e incrementa a revisão a cada concessão", async () => {
     const { userId } = await makeUser();
 
-    const first = await grantEntitlement(env.DB, {
+    const first = await saveRelayGrant(env.DB, {
       ...active(),
       accountId: userId,
     });
     expect(first.revision).toBe(1);
     expect(first.status).toBe("active");
 
-    const second = await grantEntitlement(env.DB, {
+    const second = await saveRelayGrant(env.DB, {
       ...active(),
       accountId: userId,
       limits: { maxDevices: 9 },
@@ -58,19 +57,17 @@ describe("store de entitlements", () => {
     expect(second.revision).toBe(2);
     expect(second.limits).toEqual({ maxDevices: 9 });
 
-    expect(await getEntitlement(env.DB, userId, null, "remote_relay")).toEqual(
-      second,
-    );
+    expect(await getRelayGrant(env.DB, userId, null)).toEqual(second);
   });
 
   it("recusa conta inexistente, datas invertidas e limite inválido", async () => {
     const { userId } = await makeUser();
 
     await expect(
-      grantEntitlement(env.DB, { ...active(), accountId: "nao-existe" }),
+      saveRelayGrant(env.DB, { ...active(), accountId: "nao-existe" }),
     ).rejects.toThrow(/conta/);
     await expect(
-      grantEntitlement(env.DB, {
+      saveRelayGrant(env.DB, {
         ...active(),
         accountId: userId,
         validFrom: iso(5),
@@ -78,7 +75,7 @@ describe("store de entitlements", () => {
       }),
     ).rejects.toThrow(/validade/);
     await expect(
-      grantEntitlement(env.DB, {
+      saveRelayGrant(env.DB, {
         ...active(),
         accountId: userId,
         limits: { maxDevices: 0 },
@@ -90,146 +87,110 @@ describe("store de entitlements", () => {
     const { userId } = await makeUser();
     const now = new Date();
 
-    expect(
-      (await decideEntitlement(env.DB, userId, "remote_relay", now)).decision,
-    ).toEqual({
+    expect((await decideRelayGrant(env.DB, userId, now)).decision).toEqual({
       allowed: false,
       reason: "missing",
     });
 
-    await grantEntitlement(env.DB, { ...active(), accountId: userId });
-    expect(
-      (await decideEntitlement(env.DB, userId, "remote_relay", now)).decision,
-    ).toEqual({
+    await saveRelayGrant(env.DB, { ...active(), accountId: userId });
+    expect((await decideRelayGrant(env.DB, userId, now)).decision).toEqual({
       allowed: true,
     });
 
-    await grantEntitlement(env.DB, {
+    await saveRelayGrant(env.DB, {
       ...active(),
       accountId: userId,
       status: "suspended",
     });
-    expect(
-      (await decideEntitlement(env.DB, userId, "remote_relay", now)).decision,
-    ).toEqual({
+    expect((await decideRelayGrant(env.DB, userId, now)).decision).toEqual({
       allowed: false,
       reason: "suspended",
     });
 
-    await grantEntitlement(env.DB, {
+    await saveRelayGrant(env.DB, {
       ...active(),
       accountId: userId,
       status: "revoked",
     });
-    expect(
-      (await decideEntitlement(env.DB, userId, "remote_relay", now)).decision,
-    ).toEqual({
+    expect((await decideRelayGrant(env.DB, userId, now)).decision).toEqual({
       allowed: false,
       reason: "revoked",
     });
 
-    await grantEntitlement(env.DB, {
+    await saveRelayGrant(env.DB, {
       ...active(),
       accountId: userId,
       validFrom: iso(-10),
       validUntil: iso(-1),
     });
-    expect(
-      (await decideEntitlement(env.DB, userId, "remote_relay", now)).decision,
-    ).toEqual({
+    expect((await decideRelayGrant(env.DB, userId, now)).decision).toEqual({
       allowed: false,
       reason: "expired",
     });
 
-    await grantEntitlement(env.DB, {
+    await saveRelayGrant(env.DB, {
       ...active(),
       accountId: userId,
       validFrom: iso(2),
       validUntil: iso(10),
     });
-    expect(
-      (await decideEntitlement(env.DB, userId, "remote_relay", now)).decision,
-    ).toEqual({
+    expect((await decideRelayGrant(env.DB, userId, now)).decision).toEqual({
       allowed: false,
       reason: "not_yet_valid",
     });
   });
 
-  it("não mistura entitlements de contas diferentes", async () => {
+  it("não mistura grants de contas diferentes", async () => {
     const a = await makeUser();
     const b = await makeUser();
-    await grantEntitlement(env.DB, { ...active(), accountId: a.userId });
+    await saveRelayGrant(env.DB, { ...active(), accountId: a.userId });
 
     expect(
-      (await decideEntitlement(env.DB, b.userId, "remote_relay", new Date()))
-        .decision,
+      (await decideRelayGrant(env.DB, b.userId, new Date())).decision,
     ).toEqual({ allowed: false, reason: "missing" });
   });
 });
 
-describe("GET /entitlements/:feature", () => {
+describe("GET /remote-relay", () => {
   it("devolve a decisão e o registro da própria conta", async () => {
     const { userId, token } = await makeUser();
-    await grantEntitlement(env.DB, { ...active(), accountId: userId });
+    await saveRelayGrant(env.DB, { ...active(), accountId: userId });
 
-    const res = await entitlements.request(
-      "/remote_relay",
-      { headers: auth(token) },
-      env,
-    );
+    const res = await remoteRelay.request("/", { headers: auth(token) }, env);
     expect(res.status).toBe(200);
     const body = (await res.json()) as {
-      feature: string;
       decision: { allowed: boolean };
-      entitlement: { revision: number; accountId: string };
+      grant: { revision: number; accountId: string };
     };
-    expect(body.feature).toBe("remote_relay");
     expect(body.decision).toEqual({ allowed: true });
-    expect(body.entitlement.accountId).toBe(userId);
-    expect(body.entitlement.revision).toBe(1);
+    expect(body.grant.accountId).toBe(userId);
+    expect(body.grant.revision).toBe(1);
   });
 
-  it("nega com motivo quando não há entitlement, sem vazar de outra conta", async () => {
+  it("nega com motivo quando não há grant, sem vazar de outra conta", async () => {
     const a = await makeUser();
     const b = await makeUser();
-    await grantEntitlement(env.DB, { ...active(), accountId: a.userId });
+    await saveRelayGrant(env.DB, { ...active(), accountId: a.userId });
 
-    const res = await entitlements.request(
-      "/remote_relay",
-      { headers: auth(b.token) },
-      env,
-    );
+    const res = await remoteRelay.request("/", { headers: auth(b.token) }, env);
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
-      feature: "remote_relay",
       decision: { allowed: false, reason: "missing" },
-      entitlement: null,
+      grant: null,
     });
   });
 
   it("recusa sem sessão, com sessão inválida e com recurso desconhecido", async () => {
     const { token } = await makeUser();
 
-    expect((await entitlements.request("/remote_relay", {}, env)).status).toBe(
-      401,
-    );
+    expect((await remoteRelay.request("/", {}, env)).status).toBe(401);
     expect(
-      (
-        await entitlements.request(
-          "/remote_relay",
-          { headers: auth("lixo") },
-          env,
-        )
-      ).status,
+      (await remoteRelay.request("/", { headers: auth("lixo") }, env)).status,
     ).toBe(401);
-    expect(
-      (await entitlements.request("/ouro", { headers: auth(token) }, env))
-        .status,
-    ).toBe(400);
   });
 });
 
-describe("PUT /entitlements/admin/:accountId/:feature", () => {
+describe("PUT /remote-relay/admin/:accountId", () => {
   const body = () =>
     JSON.stringify({
       validFrom: iso(-1),
@@ -241,16 +202,16 @@ describe("PUT /entitlements/admin/:accountId/:feature", () => {
     const admin = await makeUser("admin");
     const user = await makeUser();
 
-    const granted = await entitlements.request(
-      `/admin/${user.userId}/remote_relay`,
+    const granted = await remoteRelay.request(
+      `/admin/${user.userId}`,
       { method: "PUT", headers: auth(admin.token, true), body: body() },
       env,
     );
     expect(granted.status).toBe(200);
     expect(((await granted.json()) as { revision: number }).revision).toBe(1);
 
-    const seen = await entitlements.request(
-      "/remote_relay",
+    const seen = await remoteRelay.request(
+      "/",
       { headers: auth(user.token) },
       env,
     );
@@ -258,8 +219,8 @@ describe("PUT /entitlements/admin/:accountId/:feature", () => {
       allowed: true,
     });
 
-    const revoked = await entitlements.request(
-      `/admin/${user.userId}/remote_relay`,
+    const revoked = await remoteRelay.request(
+      `/admin/${user.userId}`,
       {
         method: "PUT",
         headers: auth(admin.token, true),
@@ -274,8 +235,8 @@ describe("PUT /entitlements/admin/:accountId/:feature", () => {
     );
     expect(((await revoked.json()) as { revision: number }).revision).toBe(2);
 
-    const after = await entitlements.request(
-      "/remote_relay",
+    const after = await remoteRelay.request(
+      "/",
       { headers: auth(user.token) },
       env,
     );
@@ -289,15 +250,15 @@ describe("PUT /entitlements/admin/:accountId/:feature", () => {
     const user = await makeUser();
     const other = await makeUser();
 
-    const forbidden = await entitlements.request(
-      `/admin/${other.userId}/remote_relay`,
+    const forbidden = await remoteRelay.request(
+      `/admin/${other.userId}`,
       { method: "PUT", headers: auth(user.token, true), body: body() },
       env,
     );
     expect(forbidden.status).toBe(403);
 
-    const anonymous = await entitlements.request(
-      `/admin/${other.userId}/remote_relay`,
+    const anonymous = await remoteRelay.request(
+      `/admin/${other.userId}`,
       {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
@@ -306,16 +267,14 @@ describe("PUT /entitlements/admin/:accountId/:feature", () => {
       env,
     );
     expect(anonymous.status).toBe(403);
-    expect(
-      await getEntitlement(env.DB, other.userId, null, "remote_relay"),
-    ).toBeNull();
+    expect(await getRelayGrant(env.DB, other.userId, null)).toBeNull();
   });
 
   it("valida corpo, datas, recurso e conta", async () => {
     const admin = await makeUser("admin");
     const user = await makeUser();
     const put = (path: string, payload: unknown) =>
-      entitlements.request(
+      remoteRelay.request(
         path,
         {
           method: "PUT",
@@ -325,12 +284,10 @@ describe("PUT /entitlements/admin/:accountId/:feature", () => {
         env,
       );
 
-    expect((await put(`/admin/${user.userId}/remote_relay`, "{")).status).toBe(
-      400,
-    );
+    expect((await put(`/admin/${user.userId}`, "{")).status).toBe(400);
     expect(
       (
-        await put(`/admin/${user.userId}/remote_relay`, {
+        await put(`/admin/${user.userId}`, {
           validFrom: "ontem",
           validUntil: iso(1),
           limits: {},
@@ -339,7 +296,7 @@ describe("PUT /entitlements/admin/:accountId/:feature", () => {
     ).toBe(400);
     expect(
       (
-        await put(`/admin/${user.userId}/remote_relay`, {
+        await put(`/admin/${user.userId}`, {
           validFrom: iso(5),
           validUntil: iso(1),
           limits: {},
@@ -348,7 +305,7 @@ describe("PUT /entitlements/admin/:accountId/:feature", () => {
     ).toBe(400);
     expect(
       (
-        await put(`/admin/${user.userId}/remote_relay`, {
+        await put(`/admin/${user.userId}`, {
           validFrom: iso(-1),
           validUntil: iso(1),
           limits: {},
@@ -358,16 +315,7 @@ describe("PUT /entitlements/admin/:accountId/:feature", () => {
     ).toBe(400);
     expect(
       (
-        await put(`/admin/${user.userId}/ouro`, {
-          validFrom: iso(-1),
-          validUntil: iso(1),
-          limits: {},
-        })
-      ).status,
-    ).toBe(400);
-    expect(
-      (
-        await put("/admin/nao-existe/remote_relay", {
+        await put("/admin/nao-existe", {
           validFrom: iso(-1),
           validUntil: iso(1),
           limits: {},
