@@ -33,11 +33,10 @@ import { gdpr, enqueueExpiredUserDeletions } from "./gdpr/routes";
 import { expireGiftSubscriptions } from "./billing/routes";
 import { apiKeys } from "./api-keys/routes";
 import { issues, reconcilePendingIssueResponses } from "./issues/routes";
-import { ragLibrary } from "./memory-buckets/routes";
+import { memoryBuckets } from "./memory-buckets/routes";
 import { registry } from "./registry/routes";
 import { runDiscovery } from "./registry/discovery";
 import { reconcilePendingPromotions } from "./issues/promotion";
-import { telemetry } from "./telemetry/routes";
 import { entitlements } from "./entitlements/routes";
 import { expireDueEntitlements } from "./entitlements/store";
 import { reconcileSubscriptionEntitlements } from "./entitlements/subscription";
@@ -58,15 +57,23 @@ function isGatewayHost(hostname: string): boolean {
 
 const servicesApp = new Hono<{ Bindings: Env }>();
 
-const FREE_SERVICE_PREFIXES = [
-  "/auth",
-  "/billing",
-  "/license",
-  "/gdpr",
-  "/updates",
-  "/download",
-  "/admin",
-];
+/** Rotas sem sessão: login, servidor de updates, webhook assinado e saúde. */
+const PUBLIC_PATHS = new Set([
+  "/health",
+  "/auth/signup",
+  "/auth/verify",
+  "/auth/login",
+  "/auth/magic-link",
+  "/license/validate",
+  "/license/agent-login",
+  "/billing/webhooks",
+  "/telemetry/update-result",
+]);
+
+const PUBLIC_PREFIXES = ["/updates", "/download", "/version"];
+
+/** Capacidades hospedadas que exigem assinatura Pro além do login. */
+const PRO_PREFIXES = ["/remote-relay", "/organizations"];
 
 function isOAuthBrokerRoute(path: string): boolean {
   return (
@@ -80,31 +87,28 @@ function isOAuthBrokerRoute(path: string): boolean {
   );
 }
 
-function isPublicIssueAssetOrWaitlist(method: string, path: string): boolean {
-  return (
-    (method === "GET" && path.startsWith("/issues/files/")) ||
-    (method === "POST" && path === "/issues/waitlist")
+function matchesPrefix(path: string, prefixes: readonly string[]): boolean {
+  return prefixes.some(
+    (prefix) => path === prefix || path.startsWith(`${prefix}/`),
   );
 }
 
 servicesApp.use("*", async (c, next) => {
   const path = c.req.path;
   if (
-    path === "/health" ||
-    path === "/issues/github/webhook" ||
-    path === "/telemetry/update-result" ||
-    isPublicIssueAssetOrWaitlist(c.req.method, path) ||
-    isOAuthBrokerRoute(path) ||
-    FREE_SERVICE_PREFIXES.some(
-      (prefix) => path === prefix || path.startsWith(`${prefix}/`),
-    )
+    PUBLIC_PATHS.has(path) ||
+    matchesPrefix(path, PUBLIC_PREFIXES) ||
+    isOAuthBrokerRoute(path)
   ) {
     return next();
   }
 
   const userId = await requireUserId(c);
   if (!userId) return c.json({ error: "unauthorized" }, 401);
-  if (!(await hasProSubscription(c.env.DB, userId))) {
+  if (
+    matchesPrefix(path, PRO_PREFIXES) &&
+    !(await hasProSubscription(c.env.DB, userId))
+  ) {
     return c.json({ error: "pro_required" }, 403);
   }
   return next();
@@ -121,11 +125,8 @@ servicesApp.route("/oauth", oauth);
 servicesApp.route("/gdpr", gdpr);
 servicesApp.route("/api-keys", apiKeys);
 servicesApp.route("/issues", issues);
-servicesApp.route("/memory-buckets", ragLibrary);
-// Compatibilidade com URLs persistidas antes da renomeação de rag-library.
-servicesApp.route("/rag-library", ragLibrary);
+servicesApp.route("/memory-buckets", memoryBuckets);
 servicesApp.route("/registry", registry);
-servicesApp.route("/telemetry", telemetry);
 // updates/worker.ts mesclado na raiz, sem prefixo: /download/*, /updates/*,
 // /telemetry/update-result somam às rotas acima.
 servicesApp.route("/", updatesApp);

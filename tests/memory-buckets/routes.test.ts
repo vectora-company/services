@@ -1,7 +1,7 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it, vi } from "vitest";
 import {
-  ragLibrary,
+  memoryBuckets,
   processRagReindex,
   NO_STORAGE_PROVIDER_REASON,
 } from "../../src/memory-buckets/routes";
@@ -67,12 +67,12 @@ describe("GET /memory-buckets", () => {
       )
       .run();
 
-    const list = await ragLibrary.request("/", {}, env);
+    const list = await memoryBuckets.request("/", {}, env);
     expect(list.status).toBe(200);
     const body = await list.json<Array<{ id: string; name: string }>>();
     expect(body.some((p) => p.id === id)).toBe(true);
 
-    const download = await ragLibrary.request(
+    const download = await memoryBuckets.request(
       `/${id}/download`,
       { redirect: "manual" },
       env,
@@ -82,7 +82,11 @@ describe("GET /memory-buckets", () => {
       "https://storage.example.com/requests-docs.tar.gz",
     );
 
-    const missing = await ragLibrary.request("/unknown-id/download", {}, env);
+    const missing = await memoryBuckets.request(
+      "/unknown-id/download",
+      {},
+      env,
+    );
     expect(missing.status).toBe(404);
   });
 
@@ -104,7 +108,7 @@ describe("GET /memory-buckets", () => {
       )
       .run();
 
-    const response = await ragLibrary.request("/", {}, env);
+    const response = await memoryBuckets.request("/", {}, env);
     const body =
       await response.json<Array<{ id: string; publisher: string | null }>>();
 
@@ -137,7 +141,7 @@ describe("GET /memory-buckets", () => {
       )
       .run();
 
-    const response = await ragLibrary.request("/", {}, env);
+    const response = await memoryBuckets.request("/", {}, env);
     const body = await response.text();
 
     expect(body).not.toContain(email);
@@ -181,7 +185,7 @@ describe("GET /memory-buckets?q=", () => {
       )
       .run();
 
-    const res = await ragLibrary.request("/?q=godot", {}, env);
+    const res = await memoryBuckets.request("/?q=godot", {}, env);
     const body = await res.json<Array<{ id: string; name: string }>>();
 
     expect(body).toHaveLength(1);
@@ -194,7 +198,7 @@ describe("POST /memory-buckets/:id/reindex", () => {
     const id = await makePackage("ready");
     const sendSpy = vi.spyOn(env.JOBS_QUEUE, "send");
 
-    const res = await ragLibrary.request(
+    const res = await memoryBuckets.request(
       `/${id}/reindex`,
       { method: "POST" },
       env,
@@ -215,7 +219,7 @@ describe("POST /memory-buckets/:id/reindex", () => {
   });
 
   it("404 para pacote inexistente", async () => {
-    const res = await ragLibrary.request(
+    const res = await memoryBuckets.request(
       "/unknown-id/reindex",
       { method: "POST" },
       env,
@@ -235,7 +239,7 @@ describe("POST /memory-buckets/publish", () => {
     form.set("license", "MIT");
     form.set("file", new File(["conteudo"], "bucket.lance"), "bucket.lance");
 
-    const res = await ragLibrary.request(
+    const res = await memoryBuckets.request(
       "/publish",
       authed(token, { method: "POST", body: form }),
       env,
@@ -269,7 +273,7 @@ describe("POST /memory-buckets/publish", () => {
     form.set("name", "Sem embed model");
     form.set("file", new File(["x"], "b.lance"), "b.lance");
 
-    const res = await ragLibrary.request(
+    const res = await memoryBuckets.request(
       "/publish",
       authed(token, { method: "POST", body: form }),
       env,
@@ -285,7 +289,7 @@ describe("POST /memory-buckets/publish", () => {
     form.set("embed_model", "m");
     form.set("file", new File(["x"], "b.lance"), "b.lance");
 
-    const res = await ragLibrary.request(
+    const res = await memoryBuckets.request(
       "/publish",
       { method: "POST", body: form },
       env,
@@ -300,7 +304,7 @@ describe("PATCH /memory-buckets/admin/:id/verify", () => {
     const id = await makePackage("ready");
     const { token } = await createUser("admin");
 
-    const res = await ragLibrary.request(
+    const res = await memoryBuckets.request(
       `/admin/${id}/verify`,
       authed(token, { method: "PATCH" }),
       env,
@@ -319,7 +323,7 @@ describe("PATCH /memory-buckets/admin/:id/verify", () => {
     const id = await makePackage("ready");
     const { token } = await createUser("user");
 
-    const res = await ragLibrary.request(
+    const res = await memoryBuckets.request(
       `/admin/${id}/verify`,
       authed(token, { method: "PATCH" }),
       env,
@@ -331,7 +335,7 @@ describe("PATCH /memory-buckets/admin/:id/verify", () => {
   it("404 para pacote inexistente", async () => {
     const { token } = await createUser("admin");
 
-    const res = await ragLibrary.request(
+    const res = await memoryBuckets.request(
       "/admin/unknown-id/verify",
       authed(token, { method: "PATCH" }),
       env,
@@ -345,8 +349,8 @@ describe("GET /:id/download increments downloads_count", () => {
   it("incrementa downloads_count a cada download bem-sucedido", async () => {
     const id = await makePackage("ready");
 
-    await ragLibrary.request(`/${id}/download`, { redirect: "manual" }, env);
-    await ragLibrary.request(`/${id}/download`, { redirect: "manual" }, env);
+    await memoryBuckets.request(`/${id}/download`, { redirect: "manual" }, env);
+    await memoryBuckets.request(`/${id}/download`, { redirect: "manual" }, env);
 
     const row = await env.DB.prepare(
       "SELECT downloads_count FROM rag_packages WHERE id = ?",
@@ -421,7 +425,7 @@ describe("Versionamento — GET / e GET /:name/versions", () => {
       version: "0.2.0",
     });
 
-    const list = await ragLibrary.request("/", {}, env);
+    const list = await memoryBuckets.request("/", {}, env);
     expect(list.status).toBe(200);
     const body = await list.json<Array<{ version: string }>>();
     const buckets = body.filter(

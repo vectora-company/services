@@ -19,7 +19,7 @@ import { requireAdmin } from "../auth/roles";
 import { requireUserId } from "../auth/routes";
 import { compareVersions, latestPerPackage } from "../lib/versioning";
 
-export const ragLibrary = new Hono<{ Bindings: Env }>();
+export const memoryBuckets = new Hono<{ Bindings: Env }>();
 
 /**
  * Motivo fixo de falha do reindex — não existe provedor de storage externo
@@ -53,7 +53,7 @@ interface RagPackageRow {
 const RAG_PACKAGE_COLUMNS =
   "id, name, description, source_lib, source_version, package_name, version, size_bytes, checksum, embed_model, publisher_id, (SELECT NULLIF(TRIM(full_name), '') FROM users WHERE users.id = rag_packages.publisher_id) AS publisher, verified, downloads_count, license, updated_at";
 
-ragLibrary.get("/", async (c) => {
+memoryBuckets.get("/", async (c) => {
   const q = c.req.query("q");
   const base = `SELECT ${RAG_PACKAGE_COLUMNS} FROM rag_packages`;
   if (!q) {
@@ -76,7 +76,7 @@ ragLibrary.get("/", async (c) => {
 });
 
 /** Lista todas as versões publicadas de um `package_name`, mais recente primeiro. */
-ragLibrary.get("/:name/versions", async (c) => {
+memoryBuckets.get("/:name/versions", async (c) => {
   const packageName = c.req.param("name");
   const { results } = await c.env.DB.prepare(
     `SELECT ${RAG_PACKAGE_COLUMNS} FROM rag_packages WHERE package_name = ?`,
@@ -90,10 +90,9 @@ ragLibrary.get("/:name/versions", async (c) => {
 });
 
 /** Serve o binário de um bucket publicado — mesmo padrão de `issues/routes.ts`. */
-ragLibrary.get("/files/*", async (c) => {
+memoryBuckets.get("/files/*", async (c) => {
   const key = c.req.path.replace(/^.*?\/files\//, "");
-  if (!key.startsWith("memory-buckets/") && !key.startsWith("rag-library/"))
-    return c.text("not found", 404);
+  if (!key.startsWith("memory-buckets/")) return c.text("not found", 404);
   const obj = await c.env.R2.get(key);
   if (!obj) return c.text("not found", 404);
   return new Response(obj.body, {
@@ -106,7 +105,7 @@ ragLibrary.get("/files/*", async (c) => {
   });
 });
 
-ragLibrary.get("/:id/download", async (c) => {
+memoryBuckets.get("/:id/download", async (c) => {
   const id = c.req.param("id");
   const row = await c.env.DB.prepare(
     "SELECT storage_url FROM rag_packages WHERE id = ?",
@@ -137,7 +136,7 @@ ragLibrary.get("/:id/download", async (c) => {
  * mesmo quando é uma atualização do mesmo bucket (ver `GET /`/`GET /:name/
  * versions`, que agrupam por essa chave).
  */
-ragLibrary.post("/publish", async (c) => {
+memoryBuckets.post("/publish", async (c) => {
   const userId = await requireUserId(c);
   if (!userId) return c.json({ error: "unauthorized" }, 401);
 
@@ -210,7 +209,7 @@ ragLibrary.post("/publish", async (c) => {
 });
 
 /** Curadoria: seta `verified=1` — só quem tem `role='admin'`. */
-ragLibrary.patch("/admin/:id/verify", async (c) => {
+memoryBuckets.patch("/admin/:id/verify", async (c) => {
   const adminId = await requireAdmin(c);
   if (!adminId) return c.json({ error: "forbidden" }, 403);
 
@@ -232,7 +231,7 @@ ragLibrary.patch("/admin/:id/verify", async (c) => {
  * na hora (síncrono) e enfileira o job de verdade — o consumer é quem
  * decide o resultado (hoje sempre `failed`, ver NO_STORAGE_PROVIDER_REASON).
  */
-ragLibrary.post("/:id/reindex", async (c) => {
+memoryBuckets.post("/:id/reindex", async (c) => {
   const id = c.req.param("id");
   const row = await c.env.DB.prepare("SELECT id FROM rag_packages WHERE id = ?")
     .bind(id)

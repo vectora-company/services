@@ -23,17 +23,9 @@ export interface GdprDeleteUserJob {
   userId: string;
 }
 
-export interface TelemetryIngestJob {
-  type: "telemetry_ingest";
-  source: string;
-  eventType: string;
-  payload: unknown;
-}
-
 export interface RagReindexJob {
   type: "rag_reindex";
   packageId: string;
 }
 
-export type JobMessage =
-  UpdateTelemetryJob | GdprDeleteUserJob | TelemetryIngestJob | RagReindexJob;
+export type JobMessage = UpdateTelemetryJob | GdprDeleteUserJob | RagReindexJob;

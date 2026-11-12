@@ -70,22 +70,6 @@ describe("enqueueJob", () => {
     });
   });
 
-  it("envia job do tipo telemetry_ingest pra JOBS_QUEUE", async () => {
-    const { env, jobsSend } = fakeEnv();
-    await enqueueJob(env, {
-      type: "telemetry_ingest",
-      source: "vectora-app",
-      eventType: "crash",
-      payload: { stack: "..." },
-    });
-    expect(jobsSend).toHaveBeenCalledExactlyOnceWith({
-      type: "telemetry_ingest",
-      source: "vectora-app",
-      eventType: "crash",
-      payload: { stack: "..." },
-    });
-  });
-
   it("envia job do tipo rag_reindex pra JOBS_QUEUE", async () => {
     const { env, jobsSend } = fakeEnv();
     await enqueueJob(env, { type: "rag_reindex", packageId: "pkg1" });
