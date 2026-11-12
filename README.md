@@ -29,9 +29,8 @@ O nível de cada rota (público, Free, admin ou Pro) está em [docs/acesso.md](d
 
 **gateway** (`gateway.vectora.chat`):
 
-- `POST /register` — autenticado por `VECTORA_APP_SECRET` (secret fixo por
-  produto, embutido no binário Nuitka — igual pra toda instalação) via
-  `Authorization: Bearer`; troca o fingerprint da máquina por um token de
+- `POST /register` — autenticado pelo token de licença Pro (`vectora_token` no
+  corpo), sem segredo embutido no app; troca o fingerprint da máquina por um token de
   gateway de 6 caracteres + URL de WebSocket.
 - `GET|POST /ws/:token` — upgrade pra WebSocket, vira a sessão ativa da
   Durable Object `GatewaySession`.
@@ -142,8 +141,7 @@ Em deploys seguintes, o workflow aplica as migrations versionadas pendentes.
 Compatibilidade legada deve ser expressa em uma migration numerada, nunca em
 alterações avulsas de schema no workflow ou no preflight.
 
-- Secrets (via `wrangler secret put`, não no `.toml`): `VECTORA_APP_SECRET`
-  (secret fixo por produto, autentica `POST /register`), `GATEWAY_HMAC_SECRET`,
+- Secrets (via `wrangler secret put`, não no `.toml`): `GATEWAY_HMAC_SECRET`,
   `VECTORA_OAUTH_SECRET` (gateway); `RESEND_API_KEY` (email transacional);
   `TURNSTILE_SECRET_KEY` (anti-bot); `STRIPE_SECRET_KEY`,
   `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_PRO_USD` (billing INTL);

@@ -89,24 +89,11 @@ const gatewayHandler = {
 
 export default gatewayHandler;
 
-/** Prova que quem chama é um build genuíno do Vectora — secret fixo por
- * produto, embutido no binário Nuitka, igual pra toda instalação (não é
- * por-usuário — nunca foi: o esquema anterior via JWT sempre assinava com
- * `sub: "relay-system"`, uma constante, então trocar pra um secret fixo
- * comparado em texto não perde granularidade nenhuma que já existisse). */
-function requireAppSecret(request: Request, env: Env): boolean {
-  const auth = request.headers.get("Authorization") ?? "";
-  const expected = `Bearer ${env.VECTORA_APP_SECRET}`;
-  return timingSafeEqual(auth, expected);
-}
-
 /** Header só o próprio Worker sabe montar — usado nas chamadas internas
  * pra `GatewaySession` (`/_health`, `/_revoke`, `/_set-secret`) para provar que não vieram de um client externo
  * batendo direto no subdomínio (ver `GatewaySession::isInternalCall`).
  * Secret dedicado (`GATEWAY_INTERNAL_SECRET`),
- * não `VECTORA_APP_SECRET` — este último é distribuído a toda instalação do
- * produto, então qualquer client legítimo o conhece e poderia forjar o
- * header se fosse o mesmo valor. */
+ * que nunca é distribuído a nenhum client. */
 function internalHeaders(env: Env): Record<string, string> {
   return { "X-Vectora-Internal": `Bearer ${env.GATEWAY_INTERNAL_SECRET}` };
 }
@@ -116,10 +103,9 @@ function clientIp(request: Request): string {
 }
 
 async function handleRegister(request: Request, env: Env): Promise<Response> {
-  if (!requireAppSecret(request, env)) {
-    return new Response("Unauthorized", { status: 401 });
-  }
-
+  // A autenticação é o token de licença Pro do corpo (`vectora_token`),
+  // validado por `proUserIdForToken`; não há segredo de aplicação embutido no
+  // app. O limite por IP vem antes de qualquer consulta ao banco.
   const { success } = await env.GATEWAY_LIMITER.limit({
     key: clientIp(request),
   });
@@ -194,8 +180,12 @@ async function handleRegister(request: Request, env: Env): Promise<Response> {
 }
 
 async function handleAuthorize(request: Request, env: Env): Promise<Response> {
-  if (!requireAppSecret(request, env))
-    return new Response("Unauthorized", { status: 401 });
+  const { success } = await env.GATEWAY_LIMITER.limit({
+    key: clientIp(request),
+  });
+  if (!success) {
+    return new Response("Too Many Requests", { status: 429 });
+  }
 
   let body: RegisterRequest & { token?: string };
   try {
