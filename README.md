@@ -85,9 +85,7 @@ handler):
 - `/registry/*` — **Free** (Library). `mcp`, `skills`, `extensions` — um registry com catálogos
   relacionados. `mcp` já lê D1 de
   verdade (6 conectores curados no seed + discovery automático). `skills`
-  também lê D1 e agora aceita publish da comunidade (`POST /skills`,
-  autenticado, `verified=0` até curadoria via `PATCH
-/admin/skills/:id/verify`) — lista vazia continua sendo estado válido até
+  também lê D1; a curadoria acontece via `PATCH /admin/skills/:id/verify` — lista vazia continua sendo estado válido até
   a primeira publicação/curadoria. `?q=`/`?category=`/`?tags=` filtram os
   dois catálogos. Só `extensions` continua placeholder (`{entries: []}`) —
   depende do SDK de extensões, que ainda não existe.
@@ -141,7 +139,7 @@ alterações avulsas de schema no workflow ou no preflight.
   `ASAAS_API_KEY`, `ASAAS_API_URL`, `ASAAS_WEBHOOK_SECRET` (billing BR);
   `GITHUB_TOKEN` (registry discovery de skills no GitHub, necessário para a
   busca autenticada de `SKILL.md`; sem ele a descoberta de terceiros fica
-  desabilitada e o catálogo ainda pode receber publicações via `POST /skills`).
+  desabilitada).
 
 ## Publicar a distribuição de updates
 

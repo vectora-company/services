@@ -31,10 +31,13 @@ function authed(token: string, init: RequestInit = {}) {
   };
 }
 
-async function makePackage(status: "ready" | "pending" | "failed" = "ready") {
+async function makePackage(
+  status: "ready" | "pending" | "failed" = "ready",
+  publisherId: string | null = null,
+) {
   const id = crypto.randomUUID();
   await env.DB.prepare(
-    "INSERT INTO rag_packages (id, name, source_lib, source_version, size_bytes, checksum, storage_url, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO rag_packages (id, name, source_lib, source_version, size_bytes, checksum, storage_url, status, publisher_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
   )
     .bind(
       id,
@@ -45,6 +48,7 @@ async function makePackage(status: "ready" | "pending" | "failed" = "ready") {
       "def456",
       "https://storage.example.com/fastapi-docs.tar.gz",
       status,
+      publisherId,
     )
     .run();
   return id;
@@ -194,13 +198,14 @@ describe("GET /memory-buckets?q=", () => {
 });
 
 describe("POST /memory-buckets/:id/reindex", () => {
-  it("marca status=pending e enfileira o job rag_reindex", async () => {
-    const id = await makePackage("ready");
+  it("marca status=pending e enfileira o job para o publicador", async () => {
+    const publisher = await createUser("user");
+    const id = await makePackage("ready", publisher.userId);
     const sendSpy = vi.spyOn(env.JOBS_QUEUE, "send");
 
     const res = await memoryBuckets.request(
       `/${id}/reindex`,
-      { method: "POST" },
+      authed(publisher.token, { method: "POST" }),
       env,
     );
     expect(res.status).toBe(200);
@@ -218,10 +223,49 @@ describe("POST /memory-buckets/:id/reindex", () => {
     expect(row).toEqual({ status: "pending", status_reason: null });
   });
 
+  it("permite a um administrador reindexar qualquer pacote", async () => {
+    const admin = await createUser("admin");
+    const id = await makePackage("ready");
+    const res = await memoryBuckets.request(
+      `/${id}/reindex`,
+      authed(admin.token, { method: "POST" }),
+      env,
+    );
+    expect(res.status).toBe(200);
+  });
+
+  it("recusa anônimo (401) e quem não publicou o pacote (403) sem alterá-lo", async () => {
+    const publisher = await createUser("user");
+    const stranger = await createUser("user");
+    const id = await makePackage("ready", publisher.userId);
+
+    const anonymous = await memoryBuckets.request(
+      `/${id}/reindex`,
+      { method: "POST" },
+      env,
+    );
+    expect(anonymous.status).toBe(401);
+
+    const forbidden = await memoryBuckets.request(
+      `/${id}/reindex`,
+      authed(stranger.token, { method: "POST" }),
+      env,
+    );
+    expect(forbidden.status).toBe(403);
+
+    const row = await env.DB.prepare(
+      "SELECT status FROM rag_packages WHERE id = ?",
+    )
+      .bind(id)
+      .first<{ status: string }>();
+    expect(row?.status).toBe("ready");
+  });
+
   it("404 para pacote inexistente", async () => {
+    const user = await createUser("user");
     const res = await memoryBuckets.request(
       "/unknown-id/reindex",
-      { method: "POST" },
+      authed(user.token, { method: "POST" }),
       env,
     );
     expect(res.status).toBe(404);

@@ -8,7 +8,7 @@
  *   `POST /publish`, com `publisher_id`/`embed_model`/`license`, curados
  *   via `PATCH /admin/:id/verify` (community aberta + selo first-party).
  *
- * Storage é R2 (mesmo bucket que `issues/routes.ts` já usa) — revoga a
+ * Storage é R2 (o mesmo bucket dos manifestos de update) — revoga a
  * decisão antiga de storage externo (Backblaze B2): não era necessário,
  * R2 já está provisionado neste Worker.
  */
@@ -89,7 +89,7 @@ memoryBuckets.get("/:name/versions", async (c) => {
   return c.json(sorted);
 });
 
-/** Serve o binário de um bucket publicado — mesmo padrão de `issues/routes.ts`. */
+/** Serve o binário de um bucket publicado. */
 memoryBuckets.get("/files/*", async (c) => {
   const key = c.req.path.replace(/^.*?\/files\//, "");
   if (!key.startsWith("memory-buckets/")) return c.text("not found", 404);
@@ -232,11 +232,20 @@ memoryBuckets.patch("/admin/:id/verify", async (c) => {
  * decide o resultado (hoje sempre `failed`, ver NO_STORAGE_PROVIDER_REASON).
  */
 memoryBuckets.post("/:id/reindex", async (c) => {
+  const userId = await requireUserId(c);
+  if (!userId) return c.json({ error: "unauthorized" }, 401);
+
   const id = c.req.param("id");
-  const row = await c.env.DB.prepare("SELECT id FROM rag_packages WHERE id = ?")
+  const row = await c.env.DB.prepare(
+    "SELECT id, publisher_id FROM rag_packages WHERE id = ?",
+  )
     .bind(id)
-    .first();
+    .first<{ id: string; publisher_id: string | null }>();
   if (!row) return c.json({ error: "not_found" }, 404);
+  // Só quem publicou o pacote, ou um administrador, pode reindexá-lo.
+  if (row.publisher_id !== userId && !(await requireAdmin(c))) {
+    return c.json({ error: "forbidden" }, 403);
+  }
 
   await c.env.DB.prepare(
     "UPDATE rag_packages SET status = 'pending', status_reason = NULL WHERE id = ?",
