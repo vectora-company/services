@@ -13,7 +13,8 @@
  * Uma rota sem entrada aqui é recusada em runtime e reprova
  * `tests/access/policy.test.ts`: nenhuma rota vai ao ar sem declarar o nível.
  * Entradas com `:param` casam qualquer segmento; `/*` no fim casa qualquer
- * profundidade. Vale a entrada mais específica (mais segmentos literais).
+ * profundidade. Vale a entrada mais específica (mais segmentos literais; com
+ * empate, a que declara o método).
  */
 
 export type AccessLevel = "public" | "free" | "admin" | "pro";
@@ -21,6 +22,8 @@ export type AccessLevel = "public" | "free" | "admin" | "pro";
 export interface AccessRule {
   path: string;
   access: AccessLevel;
+  /** Restringe a regra a um método HTTP; sem ele, vale para todos. */
+  method?: string;
 }
 
 export const ACCESS_POLICY: readonly AccessRule[] = [
@@ -57,8 +60,12 @@ export const ACCESS_POLICY: readonly AccessRule[] = [
   { path: "/remote-relay/admin/*", access: "admin" },
 
   // pro (login + assinatura)
+  // Organizações: só quem cria precisa de Pro. Membros usam a organização
+  // com login enquanto o dono dela tiver Pro (conferido em
+  // `src/organizations/routes.ts`).
+  { path: "/organizations", method: "POST", access: "pro" },
+  { path: "/organizations/*", access: "free" },
   { path: "/remote-relay/*", access: "pro" },
-  { path: "/organizations/*", access: "pro" },
   { path: "/oauth/device", access: "pro" },
   { path: "/oauth/integrations/providers", access: "pro" },
   { path: "/oauth/integrations/:provider/start", access: "pro" },
@@ -94,12 +101,17 @@ function matchScore(rule: string, target: string): number {
   return wildcard ? score : score + 1;
 }
 
-/** Nível declarado para `path`, ou `null` quando nenhuma entrada casa. */
-export function resolveAccess(path: string): AccessLevel | null {
+/** Nível declarado para `method path`, ou `null` quando nenhuma entrada casa. */
+export function resolveAccess(
+  path: string,
+  method?: string,
+): AccessLevel | null {
   let best: { score: number; access: AccessLevel } | null = null;
   for (const rule of ACCESS_POLICY) {
-    const score = matchScore(rule.path, path);
-    if (score < 0) continue;
+    if (rule.method && rule.method !== method) continue;
+    const base = matchScore(rule.path, path);
+    if (base < 0) continue;
+    const score = base * 2 + (rule.method ? 1 : 0);
     if (best === null || score > best.score) {
       best = { score, access: rule.access };
     }

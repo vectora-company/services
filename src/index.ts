@@ -57,7 +57,7 @@ const servicesApp = new Hono<{ Bindings: Env }>();
 
 servicesApp.use("*", async (c, next) => {
   const path = c.req.path;
-  const access = resolveAccess(path);
+  const access = resolveAccess(path, c.req.method);
   if (access === null) {
     console.error("access_undeclared", { method: c.req.method, path });
     return c.json({ error: "access_undeclared" }, 403);

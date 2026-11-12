@@ -13,9 +13,9 @@ describe("docs/acesso.md acompanha a política de acesso", () => {
     const missing = ACCESS_POLICY.filter(
       (rule) =>
         !new RegExp(
-          `\\|\\s*\`${rule.path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\`\\s*\\|\\s*${rule.access}\\s*\\|`,
+          `\\|\\s*\`${`${rule.method ? `${rule.method} ` : ""}${rule.path}`.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\`\\s*\\|\\s*${rule.access}\\s*\\|`,
         ).test(doc),
-    ).map((rule) => `${rule.path} (${rule.access})`);
+    ).map((rule) => `${rule.method ?? ""} ${rule.path} (${rule.access})`);
     expect(missing).toEqual([]);
   });
 });

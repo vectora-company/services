@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { createSession } from "../../src/auth/session";
 import { getOrganizationRelayGrant } from "../../src/remote-relay/store";
 import { organizations } from "../../src/organizations/routes";
+import { givePro } from "../helpers/pro";
 
 const DAY = 24 * 60 * 60 * 1000;
 const iso = (offsetDays: number) =>
@@ -50,6 +51,7 @@ function call(
 }
 
 async function createOrg(owner: Actor, name = "Acme Ltda"): Promise<string> {
+  await givePro(owner.userId);
   const res = await call(owner, "POST", "/", { name });
   expect(res.status).toBe(201);
   return ((await res.json()) as { id: string }).id;
@@ -76,6 +78,11 @@ async function setSeats(admin: Actor, orgId: string, seatLimit: number) {
 describe("criar e consultar organizações", () => {
   it("quem cria vira owner e a organização aparece na lista", async () => {
     const owner = await makeUser();
+    // Sem Pro não cria.
+    const free = await call(owner, "POST", "/", { name: "Acme Ltda" });
+    expect(free.status).toBe(403);
+    expect(await free.json()).toEqual({ error: "pro_required" });
+    await givePro(owner.userId);
     const res = await call(owner, "POST", "/", { name: "  Acme Ltda  " });
     expect(res.status).toBe(201);
     const org = (await res.json()) as {
@@ -102,6 +109,7 @@ describe("criar e consultar organizações", () => {
 
   it("recusa nome inválido, corpo malformado e quem não tem sessão", async () => {
     const user = await makeUser();
+    await givePro(user.userId);
     for (const body of [
       { name: "A" },
       { name: "x".repeat(121) },
@@ -347,6 +355,12 @@ describe("remover, sair e transferir a propriedade", () => {
       400,
     );
 
+    // O novo dono precisa ter Pro.
+    expect(
+      (await call(owner, "POST", `/${orgId}/transfer`, { userId: next.userId }))
+        .status,
+    ).toBe(409);
+    await givePro(next.userId);
     expect(
       (await call(owner, "POST", `/${orgId}/transfer`, { userId: next.userId }))
         .status,
@@ -516,6 +530,7 @@ describe("grant da organização", () => {
       limits: {},
     });
 
+    await givePro(next.userId);
     await call(owner, "POST", `/${orgId}/transfer`, { userId: next.userId });
 
     expect((await getOrganizationRelayGrant(env.DB, orgId))?.accountId).toBe(
@@ -565,5 +580,27 @@ describe("grant da organização", () => {
         })
       ).status,
     ).toBe(403);
+  });
+});
+
+describe("Pro do dono", () => {
+  it("membro Free usa a organização enquanto o dono tiver Pro", async () => {
+    const owner = await makeUser();
+    const member = await makeUser();
+    const orgId = await createOrg(owner);
+    await addMember(orgId, member);
+
+    expect((await call(member, "GET", `/${orgId}`)).status).toBe(200);
+    expect((await call(member, "GET", `/${orgId}/members`)).status).toBe(200);
+
+    await env.DB.prepare(
+      "UPDATE subscriptions SET tier = 'free' WHERE user_id = ?",
+    )
+      .bind(owner.userId)
+      .run();
+    const blocked = await call(member, "GET", `/${orgId}`);
+    expect(blocked.status).toBe(403);
+    expect(await blocked.json()).toEqual({ error: "owner_pro_required" });
+    expect((await call(owner, "GET", `/${orgId}/members`)).status).toBe(403);
   });
 });

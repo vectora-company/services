@@ -172,29 +172,30 @@ describe("fetch dispatch by hostname", () => {
     expect(free.status).toBe(200);
   });
 
-  it("requires Pro only on hosted capabilities", async () => {
+  it("requires Pro only to create an organization; members use it with login", async () => {
     const freeToken = await createSubscription("free");
     const proToken = await createSubscription("pro");
-    for (const path of ["/organizations"]) {
-      const free = await worker.fetch(
-        new Request(`https://services.vectora.company${path}`, {
-          headers: { Authorization: `Bearer ${freeToken}` },
+    const request = (token: string, method: string, body?: unknown) =>
+      worker.fetch(
+        new Request("https://services.vectora.company/organizations", {
+          method,
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "Content-Type": "application/json",
+          },
+          body: body === undefined ? undefined : JSON.stringify(body),
         }),
         env,
         createExecutionContext(),
       );
-      expect(free.status, path).toBe(403);
-      expect(await free.json()).toEqual({ error: "pro_required" });
 
-      const pro = await worker.fetch(
-        new Request(`https://services.vectora.company${path}`, {
-          headers: { Authorization: `Bearer ${proToken}` },
-        }),
-        env,
-        createExecutionContext(),
-      );
-      expect(pro.status, path).toBe(200);
-    }
+    expect((await request(freeToken, "GET")).status).toBe(200);
+    const freeCreate = await request(freeToken, "POST", { name: "Free Co" });
+    expect(freeCreate.status).toBe(403);
+    expect(await freeCreate.json()).toEqual({ error: "pro_required" });
+    expect((await request(proToken, "POST", { name: "Pro Co" })).status).toBe(
+      201,
+    );
   });
 
   it("routes any other host to the services app", async () => {

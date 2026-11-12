@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { createSession, sha256Hex } from "../../src/auth/session";
 import type { EmailMessage } from "../../src/lib/queue-types";
 import { organizations } from "../../src/organizations/routes";
+import { givePro } from "../helpers/pro";
 
 interface Actor {
   userId: string;
@@ -67,6 +68,7 @@ async function createOrg(
   owner: Actor,
   seats = 3,
 ) {
+  await givePro(owner.userId);
   const res = await h.call(owner, "POST", "/", { name: "Acme" });
   const org = (await res.json()) as { id: string };
   await env.DB.prepare("UPDATE organizations SET seat_limit = ? WHERE id = ?")

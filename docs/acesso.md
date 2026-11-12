@@ -20,29 +20,34 @@ assinado, o callback de OAuth e a saúde dispensam sessão.
 
 ## Pro: capacidades hospedadas
 
-| Rota                                          | Nível | O que é                                                            |
-| --------------------------------------------- | ----- | ------------------------------------------------------------------ |
-| `/remote-relay/*`                             | pro   | relay remoto: direito de uso, sessões e auditoria                  |
-| `/organizations/*`                            | pro   | organizações, membros, convites e direito de relay por organização |
-| `/oauth/device`                               | pro   | device flow que liga a conta ao gateway                            |
-| `/oauth/integrations/providers`               | pro   | provedores de integração disponíveis                               |
-| `/oauth/integrations/:provider/start`         | pro   | início do OAuth central de GitHub, GitLab e Google                 |
-| `/oauth/integrations/:provider/result/:state` | pro   | entrega do resultado do OAuth ao app                               |
+| Rota                                          | Nível | O que é                                            |
+| --------------------------------------------- | ----- | -------------------------------------------------- |
+| `/remote-relay/*`                             | pro   | relay remoto: direito de uso, sessões e auditoria  |
+| `POST /organizations`                         | pro   | criar uma organização (quem cria vira o dono)      |
+| `/oauth/device`                               | pro   | device flow que liga a conta ao gateway            |
+| `/oauth/integrations/providers`               | pro   | provedores de integração disponíveis               |
+| `/oauth/integrations/:provider/start`         | pro   | início do OAuth central de GitHub, GitLab e Google |
+| `/oauth/integrations/:provider/result/:state` | pro   | entrega do resultado do OAuth ao app               |
 
 O gateway (`gateway.vectora.chat`) também é Pro: `POST /register`, a sessão
 WebSocket e a revogação conferem a assinatura da conta dona do token.
 
 ## Free: login, sem assinatura
 
-| Rota           | Nível | O que é                                                             |
-| -------------- | ----- | ------------------------------------------------------------------- |
-| `/auth/logout` | free  | encerra a sessão                                                    |
-| `/auth/me`     | free  | dados da conta logada                                               |
-| `/profile/*`   | free  | nome, país e idioma                                                 |
-| `/billing/*`   | free  | assinatura, checkout e portal                                       |
-| `/license/*`   | free  | portal, rotação, status e histórico do Vectora token                |
-| `/gdpr/*`      | free  | exportação e exclusão dos dados da conta                            |
-| `/library/*`   | free  | MCP, Skills e Memory Buckets: busca, versões, download e publicação |
+Organizações: só o dono precisa de Pro. Os membros usam a organização com login
+enquanto o dono tiver Pro (`403 owner_pro_required` sem ele), e a
+transferência de propriedade exige que o novo dono tenha Pro.
+
+| Rota               | Nível | O que é                                                             |
+| ------------------ | ----- | ------------------------------------------------------------------- |
+| `/auth/logout`     | free  | encerra a sessão                                                    |
+| `/auth/me`         | free  | dados da conta logada                                               |
+| `/profile/*`       | free  | nome, país e idioma                                                 |
+| `/billing/*`       | free  | assinatura, checkout e portal                                       |
+| `/license/*`       | free  | portal, rotação, status e histórico do Vectora token                |
+| `/gdpr/*`          | free  | exportação e exclusão dos dados da conta                            |
+| `/organizations/*` | free  | organização, membros, convites e auditoria, com o dono em Pro       |
+| `/library/*`       | free  | MCP, Skills e Memory Buckets: busca, versões, download e publicação |
 
 ## Admin: login e papel de administrador
 
