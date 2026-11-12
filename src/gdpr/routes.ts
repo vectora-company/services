@@ -21,17 +21,12 @@ gdpr.post("/export", async (c) => {
   const userId = await requireUserId(c);
   if (!userId) return c.json({ error: "unauthorized" }, 401);
 
-  const [user, subscriptions, licenseChecks, apiKeys] = await Promise.all([
+  const [user, subscriptions, licenseChecks] = await Promise.all([
     c.env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(userId).first(),
     c.env.DB.prepare("SELECT * FROM subscriptions WHERE user_id = ?")
       .bind(userId)
       .all(),
     c.env.DB.prepare("SELECT * FROM license_checks WHERE user_id = ?")
-      .bind(userId)
-      .all(),
-    c.env.DB.prepare(
-      "SELECT id, name, scopes, created_at, last_used_at FROM api_keys WHERE user_id = ?",
-    )
       .bind(userId)
       .all(),
   ]);
@@ -41,7 +36,6 @@ gdpr.post("/export", async (c) => {
       profile: user,
       subscriptions: subscriptions.results,
       license_checks: licenseChecks.results,
-      api_keys: apiKeys.results,
       exported_at: new Date().toISOString(),
     },
     null,

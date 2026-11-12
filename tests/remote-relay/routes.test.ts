@@ -1,12 +1,12 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { createSession } from "../../src/auth/session";
-import { entitlements } from "../../src/entitlements/routes";
+import { remoteRelay } from "../../src/remote-relay/routes";
 import {
   decideEntitlement,
   getEntitlement,
   grantEntitlement,
-} from "../../src/entitlements/store";
+} from "../../src/remote-relay/store";
 
 const DAY = 24 * 60 * 60 * 1000;
 const iso = (offsetDays: number) =>
@@ -167,13 +167,13 @@ describe("store de entitlements", () => {
   });
 });
 
-describe("GET /entitlements/:feature", () => {
+describe("GET /remote-relay", () => {
   it("devolve a decisão e o registro da própria conta", async () => {
     const { userId, token } = await makeUser();
     await grantEntitlement(env.DB, { ...active(), accountId: userId });
 
-    const res = await entitlements.request(
-      "/remote_relay",
+    const res = await remoteRelay.request(
+      "/",
       { headers: auth(token) },
       env,
     );
@@ -194,8 +194,8 @@ describe("GET /entitlements/:feature", () => {
     const b = await makeUser();
     await grantEntitlement(env.DB, { ...active(), accountId: a.userId });
 
-    const res = await entitlements.request(
-      "/remote_relay",
+    const res = await remoteRelay.request(
+      "/",
       { headers: auth(b.token) },
       env,
     );
@@ -210,26 +210,22 @@ describe("GET /entitlements/:feature", () => {
   it("recusa sem sessão, com sessão inválida e com recurso desconhecido", async () => {
     const { token } = await makeUser();
 
-    expect((await entitlements.request("/remote_relay", {}, env)).status).toBe(
+    expect((await remoteRelay.request("/", {}, env)).status).toBe(
       401,
     );
     expect(
       (
-        await entitlements.request(
-          "/remote_relay",
+        await remoteRelay.request(
+          "/",
           { headers: auth("lixo") },
           env,
         )
       ).status,
     ).toBe(401);
-    expect(
-      (await entitlements.request("/ouro", { headers: auth(token) }, env))
-        .status,
-    ).toBe(400);
   });
 });
 
-describe("PUT /entitlements/admin/:accountId/:feature", () => {
+describe("PUT /remote-relay/admin/:accountId", () => {
   const body = () =>
     JSON.stringify({
       validFrom: iso(-1),
@@ -241,16 +237,16 @@ describe("PUT /entitlements/admin/:accountId/:feature", () => {
     const admin = await makeUser("admin");
     const user = await makeUser();
 
-    const granted = await entitlements.request(
-      `/admin/${user.userId}/remote_relay`,
+    const granted = await remoteRelay.request(
+      `/admin/${user.userId}`,
       { method: "PUT", headers: auth(admin.token, true), body: body() },
       env,
     );
     expect(granted.status).toBe(200);
     expect(((await granted.json()) as { revision: number }).revision).toBe(1);
 
-    const seen = await entitlements.request(
-      "/remote_relay",
+    const seen = await remoteRelay.request(
+      "/",
       { headers: auth(user.token) },
       env,
     );
@@ -258,8 +254,8 @@ describe("PUT /entitlements/admin/:accountId/:feature", () => {
       allowed: true,
     });
 
-    const revoked = await entitlements.request(
-      `/admin/${user.userId}/remote_relay`,
+    const revoked = await remoteRelay.request(
+      `/admin/${user.userId}`,
       {
         method: "PUT",
         headers: auth(admin.token, true),
@@ -274,8 +270,8 @@ describe("PUT /entitlements/admin/:accountId/:feature", () => {
     );
     expect(((await revoked.json()) as { revision: number }).revision).toBe(2);
 
-    const after = await entitlements.request(
-      "/remote_relay",
+    const after = await remoteRelay.request(
+      "/",
       { headers: auth(user.token) },
       env,
     );
@@ -289,15 +285,15 @@ describe("PUT /entitlements/admin/:accountId/:feature", () => {
     const user = await makeUser();
     const other = await makeUser();
 
-    const forbidden = await entitlements.request(
-      `/admin/${other.userId}/remote_relay`,
+    const forbidden = await remoteRelay.request(
+      `/admin/${other.userId}`,
       { method: "PUT", headers: auth(user.token, true), body: body() },
       env,
     );
     expect(forbidden.status).toBe(403);
 
-    const anonymous = await entitlements.request(
-      `/admin/${other.userId}/remote_relay`,
+    const anonymous = await remoteRelay.request(
+      `/admin/${other.userId}`,
       {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
@@ -315,7 +311,7 @@ describe("PUT /entitlements/admin/:accountId/:feature", () => {
     const admin = await makeUser("admin");
     const user = await makeUser();
     const put = (path: string, payload: unknown) =>
-      entitlements.request(
+      remoteRelay.request(
         path,
         {
           method: "PUT",
@@ -325,12 +321,12 @@ describe("PUT /entitlements/admin/:accountId/:feature", () => {
         env,
       );
 
-    expect((await put(`/admin/${user.userId}/remote_relay`, "{")).status).toBe(
+    expect((await put(`/admin/${user.userId}`, "{")).status).toBe(
       400,
     );
     expect(
       (
-        await put(`/admin/${user.userId}/remote_relay`, {
+        await put(`/admin/${user.userId}`, {
           validFrom: "ontem",
           validUntil: iso(1),
           limits: {},
@@ -339,7 +335,7 @@ describe("PUT /entitlements/admin/:accountId/:feature", () => {
     ).toBe(400);
     expect(
       (
-        await put(`/admin/${user.userId}/remote_relay`, {
+        await put(`/admin/${user.userId}`, {
           validFrom: iso(5),
           validUntil: iso(1),
           limits: {},
@@ -348,7 +344,7 @@ describe("PUT /entitlements/admin/:accountId/:feature", () => {
     ).toBe(400);
     expect(
       (
-        await put(`/admin/${user.userId}/remote_relay`, {
+        await put(`/admin/${user.userId}`, {
           validFrom: iso(-1),
           validUntil: iso(1),
           limits: {},
@@ -358,16 +354,7 @@ describe("PUT /entitlements/admin/:accountId/:feature", () => {
     ).toBe(400);
     expect(
       (
-        await put(`/admin/${user.userId}/ouro`, {
-          validFrom: iso(-1),
-          validUntil: iso(1),
-          limits: {},
-        })
-      ).status,
-    ).toBe(400);
-    expect(
-      (
-        await put("/admin/nao-existe/remote_relay", {
+        await put("/admin/nao-existe", {
           validFrom: iso(-1),
           validUntil: iso(1),
           limits: {},

@@ -1,7 +1,7 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { createSession } from "../../src/auth/session";
-import { getOrganizationEntitlement } from "../../src/entitlements/store";
+import { getOrganizationEntitlement } from "../../src/remote-relay/store";
 import { organizations } from "../../src/organizations/routes";
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -442,7 +442,7 @@ describe("assentos e suspensão da organização", () => {
 
 describe("entitlement da organização", () => {
   const grant = (platform: Actor, orgId: string, body: unknown) =>
-    call(platform, "PUT", `/admin/${orgId}/entitlements/remote_relay`, body);
+    call(platform, "PUT", `/admin/${orgId}/remote-relay`, body);
 
   it("o administrador concede à organização e os membros veem a decisão", async () => {
     const platform = await makeUser("admin");
@@ -469,7 +469,7 @@ describe("entitlement da organização", () => {
     const seen = await call(
       member,
       "GET",
-      `/${orgId}/entitlements/remote_relay`,
+      `/${orgId}/remote-relay`,
     );
     expect(seen.status).toBe(200);
     expect(((await seen.json()) as { decision: unknown }).decision).toEqual({
@@ -477,7 +477,7 @@ describe("entitlement da organização", () => {
     });
 
     expect(
-      (await call(stranger, "GET", `/${orgId}/entitlements/remote_relay`))
+      (await call(stranger, "GET", `/${orgId}/remote-relay`))
         .status,
     ).toBe(404);
   });
@@ -490,7 +490,7 @@ describe("entitlement da organização", () => {
     const none = await call(
       owner,
       "GET",
-      `/${orgId}/entitlements/remote_relay`,
+      `/${orgId}/remote-relay`,
     );
     expect(((await none.json()) as { decision: unknown }).decision).toEqual({
       allowed: false,
@@ -511,7 +511,7 @@ describe("entitlement da organização", () => {
     const revoked = await call(
       owner,
       "GET",
-      `/${orgId}/entitlements/remote_relay`,
+      `/${orgId}/remote-relay`,
     );
     expect(((await revoked.json()) as { decision: unknown }).decision).toEqual({
       allowed: false,
@@ -544,15 +544,6 @@ describe("entitlement da organização", () => {
     const owner = await makeUser();
     const orgId = await createOrg(owner);
 
-    expect(
-      (
-        await call(platform, "PUT", `/admin/${orgId}/entitlements/ouro`, {
-          validFrom: iso(-1),
-          validUntil: iso(1),
-          limits: {},
-        })
-      ).status,
-    ).toBe(400);
     expect(
       (
         await grant(platform, orgId, {

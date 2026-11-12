@@ -6,7 +6,7 @@
  *   bidirecional de OAuth/webhooks pro app desktop — ex-relay, renomeado
  *   sem alias de transição por decisão do produto).
  * - Qualquer outro host → um único Hono app com auth/profile/billing/
- *   license/gdpr/api-keys/issues/memory-buckets/registry/telemetry e updates
+ *   license/gdpr/profile/memory-buckets/registry/relay remoto e updates
  *   (electron-updater + download público, `src/updates/worker.ts`, mesclado
  *   na raiz via `.route("/", ...)`) — sem domínio dedicado.
  *
@@ -31,23 +31,22 @@ import { license } from "./license/routes";
 import { oauth } from "./oauth/routes";
 import { gdpr, enqueueExpiredUserDeletions } from "./gdpr/routes";
 import { expireGiftSubscriptions } from "./billing/routes";
-import { apiKeys } from "./api-keys/routes";
-import { issues, reconcilePendingIssueResponses } from "./issues/routes";
 import { memoryBuckets } from "./memory-buckets/routes";
 import { registry } from "./registry/routes";
+import { waitlist } from "./waitlist/routes";
 import { runDiscovery } from "./registry/discovery";
-import { reconcilePendingPromotions } from "./issues/promotion";
-import { entitlements } from "./entitlements/routes";
-import { expireDueEntitlements } from "./entitlements/store";
-import { reconcileSubscriptionEntitlements } from "./entitlements/subscription";
+import { remoteRelay } from "./remote-relay/routes";
+import { expireDueEntitlements } from "./remote-relay/store";
+import { reconcileSubscriptionEntitlements } from "./remote-relay/subscription";
 import { organizations } from "./organizations/routes";
 import { handleQueue } from "./queue-consumer";
 import type { Env } from "./gateway/types";
 import { OAuthResult } from "./oauth/oauth-result";
 import { hasProSubscription } from "./billing/access";
 import { requireUserId } from "./auth/routes";
+import { resolveAccess } from "./access/policy";
 
-export { GatewaySession, OAuthResult };
+export { GatewaySession, OAuthResult, servicesApp };
 
 function isGatewayHost(hostname: string): boolean {
   return (
@@ -57,58 +56,18 @@ function isGatewayHost(hostname: string): boolean {
 
 const servicesApp = new Hono<{ Bindings: Env }>();
 
-/** Rotas sem sessão: login, servidor de updates, webhook assinado e saúde. */
-const PUBLIC_PATHS = new Set([
-  "/health",
-  "/auth/signup",
-  "/auth/verify",
-  "/auth/login",
-  "/auth/magic-link",
-  "/license/validate",
-  "/license/agent-login",
-  "/billing/webhooks",
-  "/telemetry/update-result",
-]);
-
-const PUBLIC_PREFIXES = ["/updates", "/download", "/version"];
-
-/** Capacidades hospedadas que exigem assinatura Pro além do login. */
-const PRO_PREFIXES = ["/remote-relay", "/organizations"];
-
-function isOAuthBrokerRoute(path: string): boolean {
-  return (
-    path === "/oauth/integrations/providers" ||
-    /^\/oauth\/integrations\/(github|gitlab|google)\/(start|callback)$/.test(
-      path,
-    ) ||
-    /^\/oauth\/integrations\/(github|gitlab|google)\/result\/[A-Za-z0-9_-]{32,128}$/.test(
-      path,
-    )
-  );
-}
-
-function matchesPrefix(path: string, prefixes: readonly string[]): boolean {
-  return prefixes.some(
-    (prefix) => path === prefix || path.startsWith(`${prefix}/`),
-  );
-}
-
 servicesApp.use("*", async (c, next) => {
   const path = c.req.path;
-  if (
-    PUBLIC_PATHS.has(path) ||
-    matchesPrefix(path, PUBLIC_PREFIXES) ||
-    isOAuthBrokerRoute(path)
-  ) {
-    return next();
+  const access = resolveAccess(path);
+  if (access === null) {
+    console.error("access_undeclared", { method: c.req.method, path });
+    return c.json({ error: "access_undeclared" }, 403);
   }
+  if (access === "public") return next();
 
   const userId = await requireUserId(c);
   if (!userId) return c.json({ error: "unauthorized" }, 401);
-  if (
-    matchesPrefix(path, PRO_PREFIXES) &&
-    !(await hasProSubscription(c.env.DB, userId))
-  ) {
+  if (access === "pro" && !(await hasProSubscription(c.env.DB, userId))) {
     return c.json({ error: "pro_required" }, 403);
   }
   return next();
@@ -116,15 +75,14 @@ servicesApp.use("*", async (c, next) => {
 
 servicesApp.route("/auth", auth);
 servicesApp.route("/admin", admin);
-servicesApp.route("/entitlements", entitlements);
+servicesApp.route("/remote-relay", remoteRelay);
 servicesApp.route("/organizations", organizations);
 servicesApp.route("/profile", profile);
 servicesApp.route("/billing", billing);
 servicesApp.route("/license", license);
 servicesApp.route("/oauth", oauth);
 servicesApp.route("/gdpr", gdpr);
-servicesApp.route("/api-keys", apiKeys);
-servicesApp.route("/issues", issues);
+servicesApp.route("/waitlist", waitlist);
 servicesApp.route("/memory-buckets", memoryBuckets);
 servicesApp.route("/registry", registry);
 // updates/worker.ts mesclado na raiz, sem prefixo: /download/*, /updates/*,
@@ -174,8 +132,6 @@ export default {
         .then(() => undefined),
     );
     ctx.waitUntil(runDiscovery(env));
-    ctx.waitUntil(reconcilePendingIssueResponses(env));
-    ctx.waitUntil(reconcilePendingPromotions(env));
   },
 
   async queue(batch: MessageBatch<unknown>, env: Env): Promise<void> {

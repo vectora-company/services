@@ -12,14 +12,14 @@ import { z } from "zod";
 import { clampLimit, listAudit, recordAudit } from "../audit/store";
 import { requireAdmin } from "../auth/roles";
 import { requireUserId } from "../auth/routes";
-import { EntitlementFeatureSchema } from "../contracts";
-import { GrantBody } from "../entitlements/routes";
+import { REMOTE_RELAY_FEATURE } from "../contracts";
+import { GrantBody } from "../remote-relay/routes";
 import {
   decideOrganizationEntitlement,
   grantEntitlement,
-} from "../entitlements/store";
+} from "../remote-relay/store";
 import type { Env } from "../gateway/types";
-import { revokeFeatureSessions } from "../entitlements/sessions";
+import { revokeFeatureSessions } from "../remote-relay/sessions";
 import { organizationInviteHtml } from "../lib/email";
 import { enqueueEmail } from "../lib/queue";
 import {
@@ -179,12 +179,9 @@ organizations.put("/admin/:id", async (c) => {
   return c.json(await getOrganization(c.env.DB, organization.id));
 });
 
-organizations.put("/admin/:id/entitlements/:feature", async (c) => {
+organizations.put("/admin/:id/remote-relay", async (c) => {
   const adminId = await requireAdmin(c);
   if (!adminId) return c.json({ error: "forbidden" }, 403);
-
-  const feature = EntitlementFeatureSchema.safeParse(c.req.param("feature"));
-  if (!feature.success) return c.json({ error: "invalid_feature" }, 400);
 
   const body = GrantBody.safeParse(
     await c.req.json<unknown>().catch(() => null),
@@ -204,7 +201,7 @@ organizations.put("/admin/:id/entitlements/:feature", async (c) => {
   const granted = await grantEntitlement(c.env.DB, {
     accountId: owner,
     organizationId,
-    feature: feature.data,
+    feature: REMOTE_RELAY_FEATURE,
     actorId: adminId,
     ...body.data,
   });
@@ -448,20 +445,17 @@ organizations.get("/:id/members", async (c) => {
   });
 });
 
-organizations.get("/:id/entitlements/:feature", async (c) => {
+organizations.get("/:id/remote-relay", async (c) => {
   const found = await access(c, c.req.param("id"));
   if (isResponse(found)) return found;
-
-  const feature = EntitlementFeatureSchema.safeParse(c.req.param("feature"));
-  if (!feature.success) return c.json({ error: "invalid_feature" }, 400);
 
   const { decision, entitlement } = await decideOrganizationEntitlement(
     c.env.DB,
     found.organization.id,
-    feature.data,
+    REMOTE_RELAY_FEATURE,
     new Date(),
   );
-  return c.json({ feature: feature.data, decision, entitlement });
+  return c.json({ feature: REMOTE_RELAY_FEATURE, decision, entitlement });
 });
 
 organizations.patch("/:id/members/:userId", async (c) => {

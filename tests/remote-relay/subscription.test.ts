@@ -1,14 +1,14 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { createSession } from "../../src/auth/session";
-import { entitlements } from "../../src/entitlements/routes";
-import { grantEntitlement } from "../../src/entitlements/store";
+import { remoteRelay } from "../../src/remote-relay/routes";
+import { grantEntitlement } from "../../src/remote-relay/store";
 import {
   OPEN_ENDED,
   deriveFromSubscription,
   reconcileSubscriptionEntitlements,
   syncSubscriptionEntitlements,
-} from "../../src/entitlements/subscription";
+} from "../../src/remote-relay/subscription";
 
 const DAY = 24 * 60 * 60 * 1000;
 const iso = (offsetDays: number) =>
@@ -47,9 +47,9 @@ async function makeUser(sub?: {
   return { userId, token: (await createSession(env.DB, userId)).token };
 }
 
-const get = async (actor: Actor, feature = "remote_relay") => {
-  const res = await entitlements.request(
-    `/${feature}`,
+const get = async (actor: Actor) => {
+  const res = await remoteRelay.request(
+    "/",
     { headers: { Authorization: `Bearer ${actor.token}` } },
     env,
   );
@@ -169,8 +169,8 @@ describe("assinatura Pro vira entitlement", () => {
 
   it("cancelar a assinatura nega na próxima consulta e derruba as sessões abertas", async () => {
     const user = await makeUser({ tier: "pro", status: "active" });
-    const opened = await entitlements.request(
-      "/remote_relay/sessions",
+    const opened = await remoteRelay.request(
+      "/sessions",
       { method: "POST", headers: { Authorization: `Bearer ${user.token}` } },
       env,
     );
@@ -180,7 +180,7 @@ describe("assinatura Pro vira entitlement", () => {
     await setSub(user.userId, "status = 'canceled', tier = 'free'");
 
     const check = () =>
-      entitlements.request(
+      remoteRelay.request(
         "/sessions/check",
         {
           method: "POST",

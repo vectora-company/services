@@ -1,15 +1,15 @@
 # vectora-services
 
 Worker único no Cloudflare que serve `gateway/`, `updates/` e
-auth/billing/license/GDPR/api-keys/issues/memory-buckets/registry. Domínios:
+auth/billing/license/GDPR/profile/memory-buckets/registry/relay remoto/organizações. Domínios:
 
 - `gateway.vectora.chat` + `{token}.vectora.chat` — proxy WebSocket
   bidirecional de OAuth/webhooks pro app desktop (`src/gateway/`, ex-relay —
   renomeado sem alias de transição, decisão do produto: não havia clientes
   antigos em produção pra coordenar).
 - `services.vectora.company` — tudo o mais montado num único Hono app em
-  `src/index.ts`: auth/billing/license/GDPR/api-keys/issues/memory-buckets/
-  registry/telemetry **e** updates (distribuição de releases pro
+  `src/index.ts`: auth/billing/license/GDPR/profile/memory-buckets/
+  registry/relay remoto/organizações **e** updates (distribuição de releases pro
   `electron-updater` + download público de primeira instalação,
   `src/updates/`) — mesclado na raiz via `.route("/", updatesApp)`, sem
   domínio próprio.
@@ -24,6 +24,8 @@ combina bem com o roteador padrão do Hono. Intencional, não um desvio de
 padrão a corrigir.
 
 ## Rotas
+
+O nível de cada rota (público, Free, admin ou Pro) está em [docs/acesso.md](docs/acesso.md) e em `src/access/policy.ts`. Free exige login; só login, updates, webhook assinado, callback de OAuth e saúde são públicos. Uma rota nova só sobe depois de declarar o nível.
 
 **gateway** (`gateway.vectora.chat`):
 
@@ -61,26 +63,26 @@ conectado, ou enfileirados (TTL 10min) se offline.
 responsabilidade, tudo sobre D1 (sem RLS — autorização é código, em cada
 handler):
 
-- `/auth/*` — signup, login, logout, refresh, verificação de email.
-- `/profile/*` — dados de perfil da conta.
-- `/billing/*` — checkout/portal/webhooks (Stripe INTL + Asaas BR), sessão
+- `/auth/*` — signup, login, magic-link e verificação de e-mail são **públicos**; `logout` e `me` são **Free**.
+- `/profile/*` — **Free.** Dados de perfil da conta.
+- `/billing/*` — **Free**, exceto o webhook (público, assinado). Checkout/portal/webhooks (Stripe INTL + Asaas BR), sessão
   web autenticada por cookie.
-- `/license/*` — validação/rotação de `VECTORA_TOKEN`, `agent-login`
+- `/license/*` — **Free**, exceto `validate` e `agent-login` (públicos). Validação/rotação de `VECTORA_TOKEN`, `agent-login`
   (email+senha → token, usado pelo backend Python), `portal` (mesma lógica
   de `/billing/portal`, mas autenticado pelo token em vez de sessão — é a
   rota que o backend Python chama).
-- `/oauth/*` — device flow que conecta a conta vectora.company ao gateway.
-- `/gdpr/*` — soft-delete + Cron Trigger diário que só enfileira 1 job
+- `/oauth/*` — **Pro**, exceto o `callback` do provedor (público, validado pelo state). Device flow que conecta a conta vectora.company ao gateway e OAuth central das integrações.
+- `/gdpr/*` — **Free.** Soft-delete + Cron Trigger diário que só enfileira 1 job
   `gdpr_delete_user` por usuário expirado (hard-delete de verdade acontece
   no consumer, `hardDeleteOneUser`).
-- `/entitlements/*` — `GET /:feature` devolve a decisão do servidor (liberado ou o motivo da negativa) e o entitlement da própria conta; `PUT /admin/:accountId/:feature` concede, suspende ou revoga (só administrador). Sessões de recurso: `POST /:feature/sessions` abre (respeita o limite de sessões simultâneas) e `POST /sessions/check` confere e refaz a decisão; mudar o entitlement derruba as sessões dependentes. `GET /admin/:accountId/audit` lê a auditoria. Detalhes em [docs/entitlements.md](docs/entitlements.md).
-- `/organizations/*` — organizações com membros e papéis: `POST /` cria (quem cria é owner), `GET /` e `GET /:id` listam as suas, `/:id/members` lista, altera (`PATCH`) e remove (`DELETE`) membros conforme o papel, `POST /:id/transfer` passa a propriedade; `PUT /admin/:id` define assentos e suspensão e `PUT /admin/:id/entitlements/:feature` concede entitlement à organização (só administrador); `GET /:id/entitlements/:feature` devolve a decisão para membros. Convites: `POST /:id/invites` (owner/admin; ocupa assento, expira em 7 dias, token só no email), `GET` lista pendentes, `DELETE /:id/invites/:inviteId` revoga, `POST /:id/invites/:inviteId/resend` reenvia com token novo e `POST /invites/accept` consome o convite (uso único, só a conta do email convidado). `GET /:id/audit` lista a auditoria da organização (owner/admin).
-- `/api-keys/*`, `/issues/*` — gestão de chaves e tickets de suporte.
-- `/memory-buckets/*` — catálogo + download de bancos RAG pré-indexados (Fase E
+- `/remote-relay/*` — **Pro.** `GET /` devolve a decisão do servidor (liberado ou o motivo da negativa) e o direito de uso da própria conta; `POST /sessions` abre uma sessão; `POST /sessions/check` (público, o token é a credencial) a confere; `/admin/*` concede, suspende e audita. Detalhes em [docs/remote-relay.md](docs/remote-relay.md).
+- `/organizations/*` — **Pro.** organizações com membros e papéis: `POST /` cria (quem cria é owner), `GET /` e `GET /:id` listam as suas, `/:id/members` lista, altera (`PATCH`) e remove (`DELETE`) membros conforme o papel, `POST /:id/transfer` passa a propriedade; `PUT /admin/:id` define assentos e suspensão e `PUT /admin/:id/entitlements/:feature` concede entitlement à organização (só administrador); `GET /:id/entitlements/:feature` devolve a decisão para membros. Convites: `POST /:id/invites` (owner/admin; ocupa assento, expira em 7 dias, token só no email), `GET` lista pendentes, `DELETE /:id/invites/:inviteId` revoga, `POST /:id/invites/:inviteId/resend` reenvia com token novo e `POST /invites/accept` consome o convite (uso único, só a conta do email convidado). `GET /:id/audit` lista a auditoria da organização (owner/admin).
+- `/waitlist` — **público.** Inscrição na lista de espera, com Turnstile.
+- `/memory-buckets/*` — **Free** (Library). Catálogo + download de bancos RAG pré-indexados (Fase E
   segue fora de escopo — nenhum pacote real ainda). `POST /:id/reindex`
   enfileira de verdade (`rag_reindex`), mas o consumer sempre marca
   `status='failed'`: não existe provedor de storage externo configurado.
-- `/registry/*` — `mcp`, `skills`, `extensions` — um registry com catálogos
+- `/registry/*` — **Free** (Library). `mcp`, `skills`, `extensions` — um registry com catálogos
   relacionados. `mcp` já lê D1 de
   verdade (6 conectores curados no seed + discovery automático). `skills`
   também lê D1 e agora aceita publish da comunidade (`POST /skills`,
@@ -89,9 +91,6 @@ handler):
   a primeira publicação/curadoria. `?q=`/`?category=`/`?tags=` filtram os
   dois catálogos. Só `extensions` continua placeholder (`{entries: []}`) —
   depende do SDK de extensões, que ainda não existe.
-- `/telemetry/ingest` — ingestão genérica de eventos do backend Python local
-  (sem auth — Free não tem conta); só enfileira (`telemetry_ingest`), grava
-  em `telemetry_events` no consumer.
 
 ## Bindings (`wrangler.toml`)
 
@@ -101,7 +100,7 @@ handler):
   download. Os instaladores ficam na GitHub Release do Vectora, não no R2.
 - KV `KV` — config de canais/rollout/quarentena do updates.
 - D1 `DB` (`vectora-db`) — users/sessions/tokens/subscriptions/license_checks/
-  payment_events/email_verifications/rag_packages/telemetry_events e
+  payment_events/email_verifications/rag_packages e
   entitlements (`migrations/`).
 - Cron Trigger diário (`[triggers]`) — GDPR (enfileira, não deleta direto).
 - Queue `vectora-email` (producer `EMAIL_QUEUE`) — todo `sendEmail` real
@@ -110,7 +109,7 @@ handler):
 - Queue `vectora-jobs` (producer `JOBS_QUEUE`, `max_concurrency = 1`,
   proposital — serializa a telemetria de update, matando a race condition
   que existia no read-modify-write direto em KV) — jobs `gdpr_delete_user`,
-  `update_telemetry`, `telemetry_ingest`, `rag_reindex`; DLQ
+  `update_telemetry`, `rag_reindex`; DLQ
   `vectora-jobs-dlq`.
 
 O preflight mantém compatibilidade com catálogos antigos. Novas mudanças de

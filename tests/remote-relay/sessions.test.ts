@@ -2,11 +2,11 @@ import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { listAudit } from "../../src/audit/store";
 import { createSession } from "../../src/auth/session";
-import { entitlements } from "../../src/entitlements/routes";
+import { remoteRelay } from "../../src/remote-relay/routes";
 import {
   expireDueEntitlements,
   grantEntitlement,
-} from "../../src/entitlements/store";
+} from "../../src/remote-relay/store";
 import { organizations } from "../../src/organizations/routes";
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -29,7 +29,7 @@ async function makeUser(role: "user" | "admin" = "user"): Promise<Actor> {
 }
 
 function request(
-  app: typeof entitlements | typeof organizations,
+  app: typeof remoteRelay | typeof organizations,
   actor: Actor | null,
   method: string,
   path: string,
@@ -61,10 +61,10 @@ const ent = (accountId: string, extra: Record<string, unknown> = {}) => ({
 
 async function openSession(actor: Actor, organizationId?: string) {
   const res = await request(
-    entitlements,
+    remoteRelay,
     actor,
     "POST",
-    "/remote_relay/sessions",
+    "/sessions",
     organizationId ? { organizationId } : undefined,
   );
   return {
@@ -79,7 +79,7 @@ async function openSession(actor: Actor, organizationId?: string) {
 }
 
 const check = (token: string) =>
-  request(entitlements, null, "POST", "/sessions/check", { token });
+  request(remoteRelay, null, "POST", "/sessions/check", { token });
 
 describe("sessões de recurso", () => {
   it("abre com entitlement ativo e confere; a validade respeita o fim do entitlement", async () => {
@@ -116,15 +116,12 @@ describe("sessões de recurso", () => {
     });
 
     expect(
-      (await request(entitlements, null, "POST", "/remote_relay/sessions"))
+      (await request(remoteRelay, null, "POST", "/sessions"))
         .status,
     ).toBe(401);
     expect(
-      (await request(entitlements, user, "POST", "/ouro/sessions")).status,
-    ).toBe(400);
-    expect(
       (
-        await request(entitlements, user, "POST", "/remote_relay/sessions", {
+        await request(remoteRelay, user, "POST", "/sessions", {
           extra: 1,
         })
       ).status,
@@ -138,7 +135,7 @@ describe("sessões de recurso", () => {
 
     expect((await check("00")).status).toBe(401);
     expect(
-      (await request(entitlements, null, "POST", "/sessions/check", {})).status,
+      (await request(remoteRelay, null, "POST", "/sessions/check", {})).status,
     ).toBe(400);
 
     await env.DB.prepare(
@@ -175,10 +172,10 @@ describe("mudança de entitlement derruba as sessões", () => {
     const { body } = await openSession(user);
     const put = (payload: Record<string, unknown>) =>
       request(
-        entitlements,
+        remoteRelay,
         admin,
         "PUT",
-        `/admin/${user.userId}/remote_relay`,
+        `/admin/${user.userId}`,
         payload,
       );
     return { admin, user, token: body.token, put };
@@ -283,7 +280,7 @@ describe("sessões de organização", () => {
       organizations,
       admin,
       "PUT",
-      `/admin/${orgId}/entitlements/remote_relay`,
+      `/admin/${orgId}/remote-relay`,
       {
         validFrom: iso(-1),
         validUntil: iso(30),
@@ -364,7 +361,7 @@ describe("sessões de organização", () => {
       organizations,
       admin,
       "PUT",
-      `/admin/${orgId}/entitlements/remote_relay`,
+      `/admin/${orgId}/remote-relay`,
       {
         status: "revoked",
         validFrom: iso(-1),
@@ -382,10 +379,10 @@ describe("auditoria", () => {
     const user = await makeUser();
     const put = (payload: Record<string, unknown>) =>
       request(
-        entitlements,
+        remoteRelay,
         admin,
         "PUT",
-        `/admin/${user.userId}/remote_relay`,
+        `/admin/${user.userId}`,
         payload,
       );
     const base = { validFrom: iso(-1), validUntil: iso(30), limits: {} };
@@ -397,7 +394,7 @@ describe("auditoria", () => {
     await openSession(user);
 
     const res = await request(
-      entitlements,
+      remoteRelay,
       admin,
       "GET",
       `/admin/${user.userId}/audit`,
@@ -416,7 +413,7 @@ describe("auditoria", () => {
     expect(events.at(-1)?.actorId).toBe(admin.userId);
 
     expect(
-      (await request(entitlements, user, "GET", `/admin/${user.userId}/audit`))
+      (await request(remoteRelay, user, "GET", `/admin/${user.userId}/audit`))
         .status,
     ).toBe(403);
   });

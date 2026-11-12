@@ -1,18 +1,18 @@
-# Entitlements, sessões de recurso e auditoria
+# Relay remoto: direito de uso, sessões e auditoria
 
-O servidor decide quem pode usar cada recurso (`remote_relay`) a
-partir de entitlements versionados. Nenhum cliente libera recurso por conta
+O servidor decide quem pode usar o relay remoto (`remote_relay`, nível **Pro**)
+a partir de direitos de uso versionados. Nenhum cliente libera recurso por conta
 própria.
 
 ## Sessões de recurso
 
-- `POST /entitlements/:feature/sessions` abre uma sessão para a conta, ou para
+- `POST /remote-relay/sessions` abre uma sessão para a conta, ou para
   uma organização da qual a conta é membro ativo (`{ "organizationId": "…" }`).
   Responde `201` com `token`, `expiresAt` e `entitlementRevision`, ou `403`
   com o motivo da negativa (`missing`, `expired`, `revoked`, `suspended`,
   `not_yet_valid`, `wrong_feature`) e `409 session_limit_reached` quando o
   limite de sessões simultâneas do entitlement já foi atingido.
-- `POST /entitlements/sessions/check` confere o token e refaz a decisão a cada
+- `POST /remote-relay/sessions/check` confere o token e refaz a decisão a cada
   chamada. O token é a credencial; a rota não exige a sessão web.
 - A sessão vale no máximo uma hora e nunca passa do fim do entitlement.
 
@@ -54,7 +54,7 @@ responde `401 session_revoked` com o motivo.
 `organization.created`, `.updated`, `.transferred`.
 
 - `GET /organizations/:id/audit?limit=` — owner e admin da organização.
-- `GET /entitlements/admin/:accountId/audit?limit=` — administrador da
+- `GET /remote-relay/admin/:accountId/audit?limit=` — administrador da
   plataforma.
 
 O `detail` guarda fatos pequenos (revisão, papéis antes e depois, motivo) e
@@ -73,7 +73,7 @@ seguindo as regras de `/license/validate`:
 | cancelada ou `expired` depois de Pro | `revoked` ou `expired`, sessões derrubadas |
 | `free` que nunca foi Pro             | nenhum                                     |
 
-- O alinhamento acontece na consulta (`GET /entitlements/:feature`, abertura e
+- O alinhamento acontece na consulta (`GET /remote-relay`, abertura e
   conferência de sessão) e no cron diário, que também migra de uma vez todas as
   assinaturas existentes. Pode rodar quantas vezes for preciso e só grava quando
   algo mudou.

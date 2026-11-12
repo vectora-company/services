@@ -1,6 +1,6 @@
 /**
  * Cloudflare Turnstile — mesma verificação que a company fazia
- * (src/lib/turnstile.ts), portada pra cá porque signup/login/issues/waitlist
+ * (src/lib/turnstile.ts), portada pra cá porque signup/login/waitlist
  * agora nascem em services. Sem TURNSTILE_SECRET_KEY (wrangler dev local sem
  * secret configurado) dispensa a checagem — em produção o secret é sempre
  * setado, então isso nunca bypassa de verdade fora de dev.

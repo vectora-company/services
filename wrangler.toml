@@ -66,7 +66,7 @@ bucket_name = "vectora-r2"
 binding = "KV"
 id = "0bed7e9f6db54ff3bb8d04c015c7a0e2"
 
-# auth/billing/license/gdpr/api-keys/issues/memory-buckets - substitui
+# auth/billing/license/gdpr/profile/memory-buckets - substitui
 # o Postgres do Supabase. Sem RLS: autorização é feita em código, em cada
 # handler (CLAUDE.md regra 7). Provisionar com `wrangler d1 create vectora-db`
 # e colar o `database_id` gerado abaixo.
@@ -159,8 +159,8 @@ OAUTH_PUBLIC_URL = "https://services.vectora.company"
 #   GITHUB_OAUTH_CLIENT_ID / GITHUB_OAUTH_CLIENT_SECRET — OAuth App da Vectora LTDA
 #   GITLAB_OAUTH_CLIENT_ID / GITLAB_OAUTH_CLIENT_SECRET — OAuth App da Vectora LTDA
 #   GOOGLE_OAUTH_CLIENT_ID / GOOGLE_OAUTH_CLIENT_SECRET — OAuth App da Vectora LTDA
-#   RESEND_API_KEY         — auth/billing/gdpr/issues: envio de email transacional
-#   TURNSTILE_SECRET_KEY   — auth/issues: verificação anti-bot (opcional em dev)
+#   RESEND_API_KEY         — auth/billing/gdpr/waitlist: envio de email transacional
+#   TURNSTILE_SECRET_KEY   — auth/waitlist: verificação anti-bot (opcional em dev)
 #   STRIPE_SECRET_KEY      — billing: API Stripe (clientes INTL)
 #   STRIPE_WEBHOOK_SECRET  — billing: valida assinatura do webhook Stripe
 #   STRIPE_PRICE_PRO_USD   — billing: price id do plano Pro em USD

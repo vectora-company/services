@@ -27,7 +27,7 @@ export interface Env {
   // updates/
   R2: R2Bucket;
   KV: KVNamespace;
-  // auth/billing/license/gdpr/api-keys/issues
+  // auth/billing/license/gdpr/profile/waitlist
   DB: D1Database;
   APP_URL: string;
   OAUTH_PUBLIC_URL?: string;
@@ -53,17 +53,6 @@ export interface Env {
   // SKILL.md no GitHub. MCPs usam o registry oficial público e não precisam
   // deste token; sem ele, somente a descoberta de Skills fica desabilitada.
   GITHUB_TOKEN?: string;
-  /** Token of the GitHub App/PAT used by the Company issue bridge. */
-  GITHUB_ISSUES_TOKEN?: string;
-  /** HMAC secret configured on the public intake repository webhook. */
-  GITHUB_ISSUES_WEBHOOK_SECRET?: string;
-  /** Defaults to vectora-company/vectora-issues. */
-  GITHUB_ISSUES_REPO?: string;
-  GITHUB_ISSUES_BOT_LOGIN?: string;
-  /** Defaults to vectora-company/vectora. */
-  GITHUB_CORE_REPO?: string;
-  /** Comma-separated GitHub logins allowed to approve intake issues. */
-  GITHUB_ISSUES_APPROVERS?: string;
 }
 
 export interface RegisterRequest {

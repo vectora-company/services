@@ -9,7 +9,7 @@ import { requireAdmin } from "../auth/roles";
 import { requireUserId } from "../auth/routes";
 import { clampLimit, listAudit, recordAudit } from "../audit/store";
 import {
-  EntitlementFeatureSchema,
+  REMOTE_RELAY_FEATURE,
   TimestampSchema,
   evaluateEntitlement,
 } from "../contracts";
@@ -30,7 +30,7 @@ import {
 } from "./store";
 import { syncSubscriptionEntitlements } from "./subscription";
 
-export const entitlements = new Hono<{ Bindings: Env }>();
+export const remoteRelay = new Hono<{ Bindings: Env }>();
 
 export const GrantBody = z
   .object({
@@ -46,29 +46,23 @@ export const GrantBody = z
   })
   .strict();
 
-entitlements.get("/:feature", async (c) => {
+remoteRelay.get("/", async (c) => {
   const userId = await requireUserId(c);
   if (!userId) return c.json({ error: "unauthorized" }, 401);
-
-  const feature = EntitlementFeatureSchema.safeParse(c.req.param("feature"));
-  if (!feature.success) return c.json({ error: "invalid_feature" }, 400);
 
   await syncSubscriptionEntitlements(c.env.DB, userId);
   const { decision, entitlement } = await decideEntitlement(
     c.env.DB,
     userId,
-    feature.data,
+    REMOTE_RELAY_FEATURE,
     new Date(),
   );
-  return c.json({ feature: feature.data, decision, entitlement });
+  return c.json({ feature: REMOTE_RELAY_FEATURE, decision, entitlement });
 });
 
-entitlements.put("/admin/:accountId/:feature", async (c) => {
+remoteRelay.put("/admin/:accountId", async (c) => {
   const adminId = await requireAdmin(c);
   if (!adminId) return c.json({ error: "forbidden" }, 403);
-
-  const feature = EntitlementFeatureSchema.safeParse(c.req.param("feature"));
-  if (!feature.success) return c.json({ error: "invalid_feature" }, 400);
 
   const raw = await c.req.json<unknown>().catch(() => null);
   const body = GrantBody.safeParse(raw);
@@ -81,7 +75,7 @@ entitlements.put("/admin/:accountId/:feature", async (c) => {
     const granted = await grantEntitlement(c.env.DB, {
       accountId: c.req.param("accountId"),
       organizationId: null,
-      feature: feature.data,
+      feature: REMOTE_RELAY_FEATURE,
       actorId: adminId,
       ...body.data,
     });
@@ -90,7 +84,9 @@ entitlements.put("/admin/:accountId/:feature", async (c) => {
     if (error instanceof Error && error.message === "conta inexistente") {
       return c.json({ error: "account_not_found" }, 404);
     }
-    console.error("entitlements: falha ao conceder", { feature: feature.data });
+    console.error("entitlements: falha ao conceder", {
+      feature: REMOTE_RELAY_FEATURE,
+    });
     return c.json({ error: "internal_error" }, 500);
   }
 });
@@ -101,12 +97,10 @@ const SessionBody = z
 const CheckBody = z.object({ token: z.string().min(1).max(256) }).strict();
 
 /** Cria uma sessão de uso do recurso, da conta ou de uma organização da qual é membro. */
-entitlements.post("/:feature/sessions", async (c) => {
+remoteRelay.post("/sessions", async (c) => {
   const userId = await requireUserId(c);
   if (!userId) return c.json({ error: "unauthorized" }, 401);
 
-  const feature = EntitlementFeatureSchema.safeParse(c.req.param("feature"));
-  if (!feature.success) return c.json({ error: "invalid_feature" }, 400);
   const body = SessionBody.safeParse(
     await c.req.json<unknown>().catch(() => ({})),
   );
@@ -130,14 +124,22 @@ entitlements.post("/:feature/sessions", async (c) => {
 
   if (!organizationId) await syncSubscriptionEntitlements(c.env.DB, userId);
   const entitlement = organizationId
-    ? await getOrganizationEntitlement(c.env.DB, organizationId, feature.data)
-    : await getEntitlement(c.env.DB, userId, null, feature.data);
-  const decision = evaluateEntitlement(entitlement, feature.data, new Date());
+    ? await getOrganizationEntitlement(
+        c.env.DB,
+        organizationId,
+        REMOTE_RELAY_FEATURE,
+      )
+    : await getEntitlement(c.env.DB, userId, null, REMOTE_RELAY_FEATURE);
+  const decision = evaluateEntitlement(
+    entitlement,
+    REMOTE_RELAY_FEATURE,
+    new Date(),
+  );
   const audit = {
     actorId: userId,
     accountId: userId,
     organizationId,
-    feature: feature.data,
+    feature: REMOTE_RELAY_FEATURE,
   };
   if (!decision.allowed || !entitlement) {
     const reason = decision.allowed ? "missing" : decision.reason;
@@ -152,7 +154,7 @@ entitlements.post("/:feature/sessions", async (c) => {
   const session = await createFeatureSession(c.env.DB, {
     accountId: userId,
     organizationId,
-    feature: feature.data,
+    feature: REMOTE_RELAY_FEATURE,
     entitlementRevision: entitlement.revision,
     entitlementValidUntil: entitlement.validUntil,
     maxConcurrentSessions: entitlement.limits.maxConcurrentSessions,
@@ -184,7 +186,7 @@ entitlements.post("/:feature/sessions", async (c) => {
  * Confere uma sessão de recurso. O token é a credencial; a decisão é refeita
  * a cada chamada, então a expiração no meio da sessão também derruba o acesso.
  */
-entitlements.post("/sessions/check", async (c) => {
+remoteRelay.post("/sessions/check", async (c) => {
   const body = CheckBody.safeParse(
     await c.req.json<unknown>().catch(() => null),
   );
@@ -258,7 +260,7 @@ entitlements.post("/sessions/check", async (c) => {
   });
 });
 
-entitlements.get("/admin/:accountId/audit", async (c) => {
+remoteRelay.get("/admin/:accountId/audit", async (c) => {
   const adminId = await requireAdmin(c);
   if (!adminId) return c.json({ error: "forbidden" }, 403);
   const events = await listAudit(
