@@ -1,7 +1,8 @@
 /**
- * grants/ — decisão de acesso a recursos feita no servidor. Toda rota é
- * autenticada por sessão web; a concessão é restrita a administradores. Uma
- * conta só enxerga o próprio grant.
+ * remote-relay/ — decisão de acesso ao relay remoto feita no servidor. A
+ * consulta e a abertura de sessão exigem login; a concessão é restrita a
+ * administradores e a conferência de sessão usa o token como credencial. Uma
+ * conta só enxerga o próprio direito de uso.
  */
 import { Hono } from "hono";
 import { z } from "zod";
@@ -88,7 +89,7 @@ const SessionBody = z
   .strict();
 const CheckBody = z.object({ token: z.string().min(1).max(256) }).strict();
 
-/** Cria uma sessão de uso do recurso, da conta ou de uma organização da qual é membro. */
+/** Cria uma sessão de uso do relay, da conta ou de uma organização da qual é membro. */
 remoteRelay.post("/sessions", async (c) => {
   const userId = await requireUserId(c);
   if (!userId) return c.json({ error: "unauthorized" }, 401);
@@ -165,7 +166,7 @@ remoteRelay.post("/sessions", async (c) => {
 });
 
 /**
- * Confere uma sessão de recurso. O token é a credencial; a decisão é refeita
+ * Confere uma sessão do relay. O token é a credencial; a decisão é refeita
  * a cada chamada, então a expiração no meio da sessão também derruba o acesso.
  */
 remoteRelay.post("/sessions/check", async (c) => {

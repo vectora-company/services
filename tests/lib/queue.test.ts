@@ -70,15 +70,6 @@ describe("enqueueJob", () => {
     });
   });
 
-  it("envia job do tipo rag_reindex pra JOBS_QUEUE", async () => {
-    const { env, jobsSend } = fakeEnv();
-    await enqueueJob(env, { type: "rag_reindex", packageId: "pkg1" });
-    expect(jobsSend).toHaveBeenCalledExactlyOnceWith({
-      type: "rag_reindex",
-      packageId: "pkg1",
-    });
-  });
-
   it("propaga erro se o .send() da fila falhar", async () => {
     const { env } = fakeEnv();
     (env.JOBS_QUEUE.send as ReturnType<typeof vi.fn>).mockRejectedValueOnce(

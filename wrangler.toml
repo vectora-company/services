@@ -169,6 +169,6 @@ OAUTH_PUBLIC_URL = "https://services.vectora.company"
 #   ASAAS_WEBHOOK_SECRET   — billing: valida o header asaas-access-token
 #                            (mesmo valor configurado no painel Asaas em
 #                            Integrações > Mecanismos de segurança)
-#   GITHUB_TOKEN           — registry: discovery opcional de skills no GitHub
+#   GITHUB_TOKEN           — Library: descoberta opcional de skills no GitHub
 #                            (MCPs usam o Official MCP Registry público e não
 #                            dependem deste token)

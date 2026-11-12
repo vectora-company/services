@@ -543,14 +543,13 @@ def _action_prod(target, source, env):
     # senão o deploy estoura no meio do D1 sem erro claro.
     _check_wrangler_auth()
     with _open_log("prod") as log:
-        # Bancos antigos podem ter catálogos sem as colunas usadas pelo
-        # seed do schema base. Atualize tabelas já existentes antes de
-        # reaplicar 0001_schema.sql; tabelas novas são criadas pelo próprio
-        # schema e recebem uma segunda verificação após as migrations.
+        # Bancos antigos podem ter catálogos sem as colunas que a migration
+        # 0008 copia para a Library. Atualize as tabelas que ainda existem
+        # antes de aplicar as migrations; a 0009 as remove em seguida.
         _upgrade_d1_schema(
             log,
             skip_missing_tables=True,
-            tables_filter={"skills_catalog", "mcp_catalog"},
+            tables_filter={"skills_catalog", "mcp_catalog", "rag_packages"},
         )
         # Migrations ANTES do deploy do worker: o código deployado assume o
         # schema mais novo (ex.: users.role) — publicar worker sem aplicar as
@@ -577,9 +576,6 @@ def _action_prod(target, source, env):
             log=log,
             cwd=SERVICES,
         )
-        # O upgrade aditivo só roda depois das migrations, que criam as
-        # tabelas auxiliares consultadas pelo preflight.
-        _upgrade_d1_schema(log)
         _run([WRANGLER, "deploy"], log=log, cwd=SERVICES)
     print("\n>> deploy de produção concluído: services (Cloudflare Worker)")
     print(">> log completo em .scons-logs/prod.txt")

@@ -1,7 +1,7 @@
 /**
  * Compatibilidade com o plano Pro: a assinatura continua sendo a fonte de
  * verdade da cobrança, e cada assinatura Pro vira grants derivados
- * (`source = 'subscription'`) dos recursos pagos. A conversão segue as mesmas
+ * (`source = 'subscription'`) do relay remoto. A conversão segue as mesmas
  * regras de `/license/validate`, então quem tem acesso hoje continua com ele.
  *
  * Um grant concedido por administrador (`manual`) nunca é alterado por

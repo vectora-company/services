@@ -1,15 +1,15 @@
 # vectora-services
 
 Worker único no Cloudflare que serve `gateway/`, `updates/` e
-auth/billing/license/GDPR/profile/memory-buckets/registry/relay remoto/organizações. Domínios:
+auth/billing/license/GDPR/profile/library/relay remoto/organizações. Domínios:
 
 - `gateway.vectora.chat` + `{token}.vectora.chat` — proxy WebSocket
   bidirecional de OAuth/webhooks pro app desktop (`src/gateway/`, ex-relay —
   renomeado sem alias de transição, decisão do produto: não havia clientes
   antigos em produção pra coordenar).
 - `services.vectora.company` — tudo o mais montado num único Hono app em
-  `src/index.ts`: auth/billing/license/GDPR/profile/memory-buckets/
-  registry/relay remoto/organizações **e** updates (distribuição de releases pro
+  `src/index.ts`: auth/billing/license/GDPR/profile/library/
+  relay remoto/organizações **e** updates (distribuição de releases pro
   `electron-updater` + download público de primeira instalação,
   `src/updates/`) — mesclado na raiz via `.route("/", updatesApp)`, sem
   domínio próprio.
@@ -71,24 +71,33 @@ handler):
   (email+senha → token, usado pelo backend Python), `portal` (mesma lógica
   de `/billing/portal`, mas autenticado pelo token em vez de sessão — é a
   rota que o backend Python chama).
-- `/oauth/*` — **Pro**, exceto o `callback` do provedor (público, validado pelo state). Device flow que conecta a conta vectora.company ao gateway e OAuth central das integrações.
+- `/oauth/*` — `POST /oauth/device` é **Free** (login do app pelo navegador, que entrega o Vectora token ao app); o OAuth central das integrações (GitHub, GitLab, Google) é **Pro**, exceto o `callback` do provedor (público, validado pelo state).
 - `/gdpr/*` — **Free.** Soft-delete + Cron Trigger diário que só enfileira 1 job
   `gdpr_delete_user` por usuário expirado (hard-delete de verdade acontece
   no consumer, `hardDeleteOneUser`).
 - `/remote-relay/*` — **Pro.** `GET /` devolve a decisão do servidor (liberado ou o motivo da negativa) e o direito de uso da própria conta; `POST /sessions` abre uma sessão; `POST /sessions/check` (público, o token é a credencial) a confere; `/admin/*` concede, suspende e audita. Detalhes em [docs/remote-relay.md](docs/remote-relay.md).
-- `/organizations/*` — **Pro.** organizações com membros e papéis: `POST /` cria (quem cria é owner), `GET /` e `GET /:id` listam as suas, `/:id/members` lista, altera (`PATCH`) e remove (`DELETE`) membros conforme o papel, `POST /:id/transfer` passa a propriedade; `PUT /admin/:id` define assentos e suspensão e `PUT /admin/:id/remote-relay` concede o direito de uso do relay à organização (só administrador); `GET /:id/remote-relay` devolve a decisão para membros. Convites: `POST /:id/invites` (owner/admin; ocupa assento, expira em 7 dias, token só no email), `GET` lista pendentes, `DELETE /:id/invites/:inviteId` revoga, `POST /:id/invites/:inviteId/resend` reenvia com token novo e `POST /invites/accept` consome o convite (uso único, só a conta do email convidado). `GET /:id/audit` lista a auditoria da organização (owner/admin).
+- `/organizations/*` — criar exige **Pro**; os membros usam a organização com login (Free) enquanto o dono tiver Pro, e a transferência exige que o novo dono tenha Pro. Organizações com membros e papéis: `POST /` cria (quem cria é owner), `GET /` e `GET /:id` listam as suas, `/:id/members` lista, altera (`PATCH`) e remove (`DELETE`) membros conforme o papel, `POST /:id/transfer` passa a propriedade; `PUT /admin/:id` define assentos e suspensão e `PUT /admin/:id/remote-relay` concede o direito de uso do relay à organização (só administrador); `GET /:id/remote-relay` devolve a decisão para membros. Convites: `POST /:id/invites` (owner/admin; ocupa assento, expira em 7 dias, token só no email), `GET` lista pendentes, `DELETE /:id/invites/:inviteId` revoga, `POST /:id/invites/:inviteId/resend` reenvia com token novo e `POST /invites/accept` consome o convite (uso único, só a conta do email convidado). `GET /:id/audit` lista a auditoria da organização (owner/admin).
 - `/waitlist` — **público.** Inscrição na lista de espera, com Turnstile.
-- `/memory-buckets/*` — **Free** (Library). Catálogo + download de bancos RAG pré-indexados (Fase E
-  segue fora de escopo — nenhum pacote real ainda). `POST /:id/reindex`
-  enfileira de verdade (`rag_reindex`), mas o consumer sempre marca
-  `status='failed'`: não existe provedor de storage externo configurado.
-- `/registry/*` — **Free** (Library). `mcp`, `skills`, `extensions` — um registry com catálogos
-  relacionados. `mcp` já lê D1 de
-  verdade (6 conectores curados no seed + discovery automático). `skills`
-  também lê D1; a curadoria acontece via `PATCH /admin/skills/:id/verify` — lista vazia continua sendo estado válido até
-  a primeira publicação/curadoria. `?q=`/`?category=`/`?tags=` filtram os
-  dois catálogos. Só `extensions` continua placeholder (`{entries: []}`) —
-  depende do SDK de extensões, que ainda não existe.
+- `/library/*` — **Free** (login). MCP, Skills e Memory Buckets numa só rota,
+  com um registry único (`src/library/registry.ts`) e um módulo por tipo em
+  `src/library/kinds/`. Cada tipo declara o manifesto, o verificador de
+  integridade, as origens públicas e, quando guarda arquivos, o prefixo do R2.
+  - `GET /library/:kind` (`mcp`, `skills`, `memory-buckets`) lista com `?q=`
+    (busca FTS5 por prefixo), `?category=` e `?tags=`.
+  - `GET /library/:kind/item?slug=` devolve a entrada e todas as versões; o
+    `slug` vai na query porque pode conter `/`.
+  - `GET /library/:kind/download?slug=&version=` serve o arquivo do R2 (ou
+    redireciona para a fonte externa) e conta o download.
+  - `POST /library/memory-buckets` publica (multipart: `name`, `embed_model`,
+    `file`, e opcionais `description`, `license`, `version`, `package_name`).
+    Só o publicador, ou um administrador, publica nova versão de um `slug`.
+  - `GET /library/status/:kind` (`mcp` e `skills`) informa a última sincronização.
+  - `PATCH /library/admin/verify` (**admin**) marca uma entrada como verificada.
+  - O catálogo de MCP vem do registry oficial do MCP; as skills são
+    descobertas por busca de `SKILL.md` no GitHub e curadas por administrador.
+    Extensões (Vext) entram como um tipo novo quando o SDK existir.
+  - D1 guarda o índice (`library_entries`, `library_versions`, `library_search`)
+    e o R2 guarda os arquivos, sob `library/memory-buckets/`.
 
 ## Bindings (`wrangler.toml`)
 
@@ -98,7 +107,7 @@ handler):
   download. Os instaladores ficam na GitHub Release do Vectora, não no R2.
 - KV `KV` — config de canais/rollout/quarentena do updates.
 - D1 `DB` (`vectora-db`) — users/sessions/tokens/subscriptions/license_checks/
-  payment_events/email_verifications/rag_packages e
+  payment_events/email_verifications/library_entries/library_versions/library_search e
   direitos de uso (`migrations/`).
 - Cron Trigger diário (`[triggers]`) — GDPR (enfileira, não deleta direto).
 - Queue `vectora-email` (producer `EMAIL_QUEUE`) — todo `sendEmail` real
@@ -107,7 +116,7 @@ handler):
 - Queue `vectora-jobs` (producer `JOBS_QUEUE`, `max_concurrency = 1`,
   proposital — serializa a telemetria de update, matando a race condition
   que existia no read-modify-write direto em KV) — jobs `gdpr_delete_user`,
-  `update_telemetry`, `rag_reindex`; DLQ
+  `update_telemetry`; DLQ
   `vectora-jobs-dlq`.
 
 O preflight mantém compatibilidade com catálogos antigos. Novas mudanças de
@@ -122,9 +131,11 @@ Em um banco existente, execute as migrations pendentes:
 
 ```bash
 pnpm install --frozen-lockfile
-bash scripts/d1_catalog_preflight.sh
 pnpm exec wrangler d1 migrations apply vectora-db --remote
 ```
+
+O `scons prod` faz o mesmo e, antes das migrations, completa as colunas dos
+catálogos antigos que a migration `0008` copia para a Library.
 
 O bootstrap só é aplicado quando a tabela principal `users` ainda não existe.
 Em deploys seguintes, o workflow aplica as migrations versionadas pendentes.
@@ -137,7 +148,7 @@ alterações avulsas de schema no workflow ou no preflight.
   `TURNSTILE_SECRET_KEY` (anti-bot); `STRIPE_SECRET_KEY`,
   `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_PRO_USD` (billing INTL);
   `ASAAS_API_KEY`, `ASAAS_API_URL`, `ASAAS_WEBHOOK_SECRET` (billing BR);
-  `GITHUB_TOKEN` (registry discovery de skills no GitHub, necessário para a
+  `GITHUB_TOKEN` (descoberta de skills da Library no GitHub, necessário para a
   busca autenticada de `SKILL.md`; sem ele a descoberta de terceiros fica
   desabilitada).
 

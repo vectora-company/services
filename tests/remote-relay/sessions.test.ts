@@ -8,6 +8,7 @@ import {
   saveRelayGrant,
 } from "../../src/remote-relay/store";
 import { organizations } from "../../src/organizations/routes";
+import { givePro } from "../helpers/pro";
 
 const DAY = 24 * 60 * 60 * 1000;
 const iso = (offsetDays: number) =>
@@ -254,6 +255,7 @@ describe("sessões de organização", () => {
     const owner = await makeUser();
     const member = await makeUser();
     const outsider = await makeUser();
+    await givePro(owner.userId);
     const orgId = (
       (await (
         await request(organizations, owner, "POST", "/", { name: "Acme" })
@@ -395,12 +397,14 @@ describe("auditoria", () => {
     const owner = await makeUser();
     const member = await makeUser();
     const other = await makeUser();
-    const create = async (actor: Actor) =>
-      (
+    const create = async (actor: Actor) => {
+      await givePro(actor.userId);
+      return (
         (await (
           await request(organizations, actor, "POST", "/", { name: "Org" })
         ).json()) as { id: string }
       ).id;
+    };
     const orgId = await create(owner);
     const otherOrg = await create(other);
     await env.DB.prepare("UPDATE organizations SET seat_limit = 5").run();

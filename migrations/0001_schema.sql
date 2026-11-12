@@ -224,7 +224,7 @@ CREATE TABLE IF NOT EXISTS rag_packages (
   updated_at       TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
--- Registry real de MCP/Skills (`services/src/registry/routes.ts`) —
+-- Registry real de MCP/Skills (`services/src/library/routes.ts`) —
 -- substitui os placeholders `{entries: []}`. Seed inicial migra os 6
 -- conectores hoje hardcoded em `backend/api/handlers/mcp_marketplace.py`
 -- (fonte de verdade passa a ser este catálogo; a lista Python vira só
@@ -233,7 +233,7 @@ CREATE TABLE IF NOT EXISTS rag_packages (
 --
 -- `catalog_source` distingue linhas curadas manualmente (seed abaixo,
 -- sempre 'curated') das descobertas automaticamente pelo discovery cron
--- (`services/src/registry/discovery.ts`) — 'official' para o Official MCP
+-- (`services/src/library/discovery.ts`) — 'official' para o Official MCP
 -- Registry, 'github' para skills achadas via GitHub code search. O
 -- upsert do discovery nunca sobrescreve uma linha 'curated', mesmo que o
 -- id colida.

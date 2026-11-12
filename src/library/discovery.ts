@@ -1,7 +1,7 @@
 /**
  * Discovery automático dos catálogos de MCP e Skills — roda no cron do
- * Worker (`scheduled()`, `src/index.ts`), popula `mcp_catalog`/
- * `skills_catalog` (D1) além do seed manual de `migrations/0001_schema.sql`.
+ * Worker (`scheduled()`, `src/index.ts`), popula `library_entries`
+ * (kinds `mcp` e `skills`) .
  *
  * MCP: pagina o catálogo oficial do MCP Registry
  * (`registry.modelcontextprotocol.io`), público e sem token. Nenhum seed
@@ -11,10 +11,16 @@
  * está configurado; sem token, essa fonte fica desativada de forma segura.
  *
  * As duas fontes são isoladas uma da outra (falha em uma nunca impede a
- * outra) e o upsert nunca sobrescreve uma linha `catalog_source='curated'`
+ * outra) e o upsert nunca sobrescreve uma entrada `origin='curated'`
  * mesmo que o id colida — curadoria manual sempre vence.
  */
 
+import {
+  rebuildSearch,
+  rebuildSearchStatements,
+  upsertEntryStatement,
+  upsertVersion,
+} from "./registry";
 import type { Env } from "../gateway/types";
 
 const OFFICIAL_MCP_REGISTRY_URL =
@@ -290,7 +296,7 @@ function isValidRemoteUrl(value: string): boolean {
   }
 }
 
-/** Pagina o catálogo oficial e faz upsert atômico em mcp_catalog. */
+/** Pagina o catálogo oficial e faz upsert atômico em `library_entries`. */
 export async function discoverMcp(
   env: Env,
   maxEntries = Number.POSITIVE_INFINITY,
@@ -412,61 +418,45 @@ async function upsertMcpSnapshot(
   try {
     for (const c of found.values()) {
       statements.push(
-        env.DB.prepare(
-          `INSERT INTO mcp_catalog
-           (id, name, description, install_cmd, env_vars, homepage, category, icon_url, publisher, publisher_url, stars_count, downloads_count, runtime_hint, package_identifier, transport, server_url, vectora_verified, catalog_source, snapshot_id, last_seen_at, catalog_status, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'official', ?, datetime('now'), 'active', datetime('now'))
-         ON CONFLICT(id) DO UPDATE SET
-           name = excluded.name,
-           description = excluded.description,
-           install_cmd = excluded.install_cmd,
-           env_vars = excluded.env_vars,
-           homepage = excluded.homepage,
-           category = excluded.category,
-           icon_url = excluded.icon_url,
-           publisher = excluded.publisher,
-           publisher_url = excluded.publisher_url,
-           stars_count = excluded.stars_count,
-           downloads_count = excluded.downloads_count,
-           runtime_hint = excluded.runtime_hint,
-           package_identifier = excluded.package_identifier,
-           transport = excluded.transport,
-           server_url = excluded.server_url,
-           snapshot_id = excluded.snapshot_id,
-           last_seen_at = excluded.last_seen_at,
-           catalog_status = 'active',
-           updated_at = datetime('now')
-           WHERE mcp_catalog.catalog_source != 'curated'`,
-        ).bind(
-          c.id,
-          c.name,
-          c.description,
-          c.install_cmd,
-          JSON.stringify(c.env_vars),
-          c.homepage,
-          c.category,
-          c.icon_url,
-          c.publisher,
-          c.publisher_url,
-          c.stars_count,
-          c.downloads_count,
-          c.runtime_hint,
-          c.package_identifier,
-          c.transport,
-          c.server_url,
+        upsertEntryStatement(env.DB, {
+          kind: "mcp",
+          slug: c.id,
+          name: c.name,
+          description: c.description,
+          category: c.category,
+          origin: "official",
+          rank: c.stars_count,
+          downloadsCount: c.downloads_count,
           snapshotId,
-        ),
+          detail: {
+            install_cmd: c.install_cmd,
+            env_vars: c.env_vars,
+            homepage: c.homepage,
+            icon_url: c.icon_url,
+            publisher: c.publisher,
+            publisher_url: c.publisher_url,
+            runtime_hint: c.runtime_hint,
+            package_identifier: c.package_identifier,
+            transport: c.transport,
+            server_url: c.server_url,
+          },
+        }),
       );
     }
     if (complete && reconcile) {
       statements.push(
         env.DB.prepare(
-          "UPDATE mcp_catalog SET catalog_status = 'missing' WHERE catalog_source IN ('official', 'github') AND COALESCE(snapshot_id, '') != ?",
+          "UPDATE library_entries SET status = 'missing' WHERE kind = 'mcp' AND origin IN ('official', 'github') AND COALESCE(snapshot_id, '') != ?",
         ).bind(snapshotId),
       );
     }
     if (!(await isCurrentSyncRun(env, "mcp", runToken))) return 0;
-    if (statements.length > 0) await env.DB.batch(statements);
+    if (statements.length > 0) {
+      await env.DB.batch([
+        ...statements,
+        ...rebuildSearchStatements(env.DB, "mcp"),
+      ]);
+    }
     return found.size;
   } catch (error) {
     console.error("registry discovery: snapshot MCP não foi promovido", {
@@ -486,7 +476,7 @@ interface GithubCodeSearchItem {
   };
 }
 
-/** Busca repos GitHub públicos com um SKILL.md e faz upsert em skills_catalog. */
+/** Busca repos GitHub públicos com um SKILL.md e faz upsert em `library_entries`. */
 export async function discoverSkills(
   env: Env,
   maxEntries = 50,
@@ -560,27 +550,39 @@ export async function discoverSkills(
     const source = repo.html_url ?? `https://github.com/${id}`;
     try {
       const writeResult = await env.DB.prepare(
-        `INSERT INTO skills_catalog
-           (id, name, description, source, tags, vectora_verified, catalog_source)
-         SELECT ?, ?, ?, ?, '[]', 0, 'github'
+        `INSERT INTO library_entries
+           (id, kind, slug, name, description, tags, origin, status, detail)
+         SELECT ?, 'skills', ?, ?, ?, '[]', 'github', 'active', ?
          WHERE EXISTS (
            SELECT 1 FROM registry_sync_runs
            WHERE source = 'skills' AND token = ?
          )
-         ON CONFLICT(id) DO UPDATE SET
+         ON CONFLICT (kind, slug) DO UPDATE SET
            name = excluded.name,
            description = excluded.description,
-           source = excluded.source,
+           detail = excluded.detail,
            updated_at = datetime('now')
-         WHERE skills_catalog.catalog_source != 'curated'
+         WHERE library_entries.origin != 'curated'
            AND EXISTS (
              SELECT 1 FROM registry_sync_runs
              WHERE source = 'skills' AND token = ?
            )`,
       )
-        .bind(id, name, description, source, runToken, runToken)
+        .bind(
+          crypto.randomUUID(),
+          id,
+          name,
+          description,
+          JSON.stringify({ source, package_name: null }),
+          runToken,
+          runToken,
+        )
         .run();
       if ((writeResult.meta?.changes ?? 0) > 0) {
+        await upsertVersion(env.DB, "skills", id, {
+          version: "0.0.1",
+          sourceUrl: source,
+        });
         upserted++;
       } else if (!(await isCurrentSyncRun(env, "skills", runToken))) {
         return upserted;
@@ -595,6 +597,7 @@ export async function discoverSkills(
       });
     }
   }
+  await rebuildSearch(env.DB, "skills");
   if (failed > 0) {
     await recordSyncState(
       env,

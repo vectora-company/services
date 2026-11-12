@@ -23,9 +23,4 @@ export interface GdprDeleteUserJob {
   userId: string;
 }
 
-export interface RagReindexJob {
-  type: "rag_reindex";
-  packageId: string;
-}
-
-export type JobMessage = UpdateTelemetryJob | GdprDeleteUserJob | RagReindexJob;
+export type JobMessage = UpdateTelemetryJob | GdprDeleteUserJob;

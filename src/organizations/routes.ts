@@ -12,6 +12,7 @@ import { z } from "zod";
 import { clampLimit, listAudit, recordAudit } from "../audit/store";
 import { requireAdmin } from "../auth/roles";
 import { requireUserId } from "../auth/routes";
+import { hasProSubscription } from "../billing/access";
 import { GrantBody } from "../remote-relay/routes";
 import {
   decideOrganizationRelayGrant,
@@ -89,6 +90,18 @@ interface Access {
   membership: Membership;
 }
 
+/**
+ * A organização é um recurso do plano Pro do dono: membros a usam com login
+ * enquanto o dono tiver Pro.
+ */
+async function ownerHasPro(
+  db: D1Database,
+  organizationId: string,
+): Promise<boolean> {
+  const owner = await currentOwner(db, organizationId);
+  return owner !== null && (await hasProSubscription(db, owner));
+}
+
 /** Autentica, localiza a organização e confere a participação do usuário. */
 async function access(
   c: Ctx,
@@ -108,6 +121,9 @@ async function access(
   if (membership.status === "suspended") {
     return c.json({ error: "member_suspended" }, 403);
   }
+  if (!(await ownerHasPro(c.env.DB, organizationId))) {
+    return c.json({ error: "owner_pro_required" }, 403);
+  }
   return { userId, organization, membership };
 }
 
@@ -118,6 +134,9 @@ function isResponse(value: Access | Response): value is Response {
 organizations.post("/", async (c) => {
   const userId = await requireUserId(c);
   if (!userId) return c.json({ error: "unauthorized" }, 401);
+  if (!(await hasProSubscription(c.env.DB, userId))) {
+    return c.json({ error: "pro_required" }, 403);
+  }
 
   const body = CreateBody.safeParse(
     await c.req.json<unknown>().catch(() => null),
@@ -272,6 +291,9 @@ organizations.post("/invites/accept", async (c) => {
   }
   if (invite.organizationStatus === "suspended") {
     return c.json({ error: "organization_suspended" }, 403);
+  }
+  if (!(await ownerHasPro(c.env.DB, invite.organizationId))) {
+    return c.json({ error: "owner_pro_required" }, 403);
   }
   if (await getMembership(c.env.DB, invite.organizationId, userId)) {
     return c.json({ error: "already_member" }, 409);
@@ -568,6 +590,10 @@ organizations.post("/:id/transfer", async (c) => {
   if (!target) return c.json({ error: "not_found" }, 404);
   if (target.status !== "active")
     return c.json({ error: "member_suspended" }, 409);
+  // O novo dono passa a sustentar a organização, então precisa de Pro.
+  if (!(await hasProSubscription(c.env.DB, body.data.userId))) {
+    return c.json({ error: "target_pro_required" }, 409);
+  }
 
   await transferOwnership(
     c.env.DB,
