@@ -466,20 +466,15 @@ describe("entitlement da organização", () => {
       revision: 1,
     });
 
-    const seen = await call(
-      member,
-      "GET",
-      `/${orgId}/remote-relay`,
-    );
+    const seen = await call(member, "GET", `/${orgId}/remote-relay`);
     expect(seen.status).toBe(200);
     expect(((await seen.json()) as { decision: unknown }).decision).toEqual({
       allowed: true,
     });
 
-    expect(
-      (await call(stranger, "GET", `/${orgId}/remote-relay`))
-        .status,
-    ).toBe(404);
+    expect((await call(stranger, "GET", `/${orgId}/remote-relay`)).status).toBe(
+      404,
+    );
   });
 
   it("a organização sem entitlement é negada com o motivo, e revogar nega de novo", async () => {
@@ -487,11 +482,7 @@ describe("entitlement da organização", () => {
     const owner = await makeUser();
     const orgId = await createOrg(owner);
 
-    const none = await call(
-      owner,
-      "GET",
-      `/${orgId}/remote-relay`,
-    );
+    const none = await call(owner, "GET", `/${orgId}/remote-relay`);
     expect(((await none.json()) as { decision: unknown }).decision).toEqual({
       allowed: false,
       reason: "missing",
@@ -508,11 +499,7 @@ describe("entitlement da organização", () => {
       validUntil: iso(30),
       limits: {},
     });
-    const revoked = await call(
-      owner,
-      "GET",
-      `/${orgId}/remote-relay`,
-    );
+    const revoked = await call(owner, "GET", `/${orgId}/remote-relay`);
     expect(((await revoked.json()) as { decision: unknown }).decision).toEqual({
       allowed: false,
       reason: "revoked",

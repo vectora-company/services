@@ -172,11 +172,7 @@ describe("GET /remote-relay", () => {
     const { userId, token } = await makeUser();
     await grantEntitlement(env.DB, { ...active(), accountId: userId });
 
-    const res = await remoteRelay.request(
-      "/",
-      { headers: auth(token) },
-      env,
-    );
+    const res = await remoteRelay.request("/", { headers: auth(token) }, env);
     expect(res.status).toBe(200);
     const body = (await res.json()) as {
       feature: string;
@@ -194,11 +190,7 @@ describe("GET /remote-relay", () => {
     const b = await makeUser();
     await grantEntitlement(env.DB, { ...active(), accountId: a.userId });
 
-    const res = await remoteRelay.request(
-      "/",
-      { headers: auth(b.token) },
-      env,
-    );
+    const res = await remoteRelay.request("/", { headers: auth(b.token) }, env);
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
       feature: "remote_relay",
@@ -210,17 +202,9 @@ describe("GET /remote-relay", () => {
   it("recusa sem sessão, com sessão inválida e com recurso desconhecido", async () => {
     const { token } = await makeUser();
 
-    expect((await remoteRelay.request("/", {}, env)).status).toBe(
-      401,
-    );
+    expect((await remoteRelay.request("/", {}, env)).status).toBe(401);
     expect(
-      (
-        await remoteRelay.request(
-          "/",
-          { headers: auth("lixo") },
-          env,
-        )
-      ).status,
+      (await remoteRelay.request("/", { headers: auth("lixo") }, env)).status,
     ).toBe(401);
   });
 });
@@ -321,9 +305,7 @@ describe("PUT /remote-relay/admin/:accountId", () => {
         env,
       );
 
-    expect((await put(`/admin/${user.userId}`, "{")).status).toBe(
-      400,
-    );
+    expect((await put(`/admin/${user.userId}`, "{")).status).toBe(400);
     expect(
       (
         await put(`/admin/${user.userId}`, {

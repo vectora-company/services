@@ -115,10 +115,9 @@ describe("sessões de recurso", () => {
       reason: "missing",
     });
 
-    expect(
-      (await request(remoteRelay, null, "POST", "/sessions"))
-        .status,
-    ).toBe(401);
+    expect((await request(remoteRelay, null, "POST", "/sessions")).status).toBe(
+      401,
+    );
     expect(
       (
         await request(remoteRelay, user, "POST", "/sessions", {
@@ -171,13 +170,7 @@ describe("mudança de entitlement derruba as sessões", () => {
     await grantEntitlement(env.DB, ent(user.userId));
     const { body } = await openSession(user);
     const put = (payload: Record<string, unknown>) =>
-      request(
-        remoteRelay,
-        admin,
-        "PUT",
-        `/admin/${user.userId}`,
-        payload,
-      );
+      request(remoteRelay, admin, "PUT", `/admin/${user.userId}`, payload);
     return { admin, user, token: body.token, put };
   }
 
@@ -276,17 +269,11 @@ describe("sessões de organização", () => {
     )
       .bind(orgId, member.userId)
       .run();
-    await request(
-      organizations,
-      admin,
-      "PUT",
-      `/admin/${orgId}/remote-relay`,
-      {
-        validFrom: iso(-1),
-        validUntil: iso(30),
-        limits: { maxConcurrentSessions: 3 },
-      },
-    );
+    await request(organizations, admin, "PUT", `/admin/${orgId}/remote-relay`, {
+      validFrom: iso(-1),
+      validUntil: iso(30),
+      limits: { maxConcurrentSessions: 3 },
+    });
     return { admin, owner, member, outsider, orgId };
   }
 
@@ -357,18 +344,12 @@ describe("sessões de organização", () => {
     const { admin, member, orgId } = await orgScenario();
     const { body } = await openSession(member, orgId);
 
-    await request(
-      organizations,
-      admin,
-      "PUT",
-      `/admin/${orgId}/remote-relay`,
-      {
-        status: "revoked",
-        validFrom: iso(-1),
-        validUntil: iso(30),
-        limits: {},
-      },
-    );
+    await request(organizations, admin, "PUT", `/admin/${orgId}/remote-relay`, {
+      status: "revoked",
+      validFrom: iso(-1),
+      validUntil: iso(30),
+      limits: {},
+    });
     expect((await check(body.token)).status).toBe(401);
   });
 });
@@ -378,13 +359,7 @@ describe("auditoria", () => {
     const admin = await makeUser("admin");
     const user = await makeUser();
     const put = (payload: Record<string, unknown>) =>
-      request(
-        remoteRelay,
-        admin,
-        "PUT",
-        `/admin/${user.userId}`,
-        payload,
-      );
+      request(remoteRelay, admin, "PUT", `/admin/${user.userId}`, payload);
     const base = { validFrom: iso(-1), validUntil: iso(30), limits: {} };
 
     await put(base);
