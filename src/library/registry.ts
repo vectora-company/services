@@ -40,6 +40,7 @@ export interface LibraryEntry {
   verified: boolean;
   vectora_verified: boolean;
   downloads_count: number;
+  rank: number;
   version: string | null;
   updated_at: string;
   [detail: string]: unknown;
@@ -85,6 +86,7 @@ function toEntry(row: EntryRow): LibraryEntry {
     verified: row.verified === 1,
     vectora_verified: row.vectora_verified === 1,
     downloads_count: row.downloads_count,
+    rank: row.rank,
     version: row.latest_version,
     updated_at: row.updated_at,
   };
