@@ -3,7 +3,7 @@
  *
  * Toda rota é autenticada por sessão web. Quem não é membro recebe 404 (a
  * existência da organização não vaza); membro suspenso ou organização
- * suspensa recebem 403. A concessão de entitlements, os assentos e a
+ * suspensa recebem 403. A concessão de grants, os assentos e a
  * suspensão da organização são do administrador da plataforma.
  */
 import type { Context } from "hono";
@@ -12,14 +12,13 @@ import { z } from "zod";
 import { clampLimit, listAudit, recordAudit } from "../audit/store";
 import { requireAdmin } from "../auth/roles";
 import { requireUserId } from "../auth/routes";
-import { REMOTE_RELAY_FEATURE } from "../contracts";
 import { GrantBody } from "../remote-relay/routes";
 import {
-  decideOrganizationEntitlement,
-  grantEntitlement,
+  decideOrganizationRelayGrant,
+  saveRelayGrant,
 } from "../remote-relay/store";
 import type { Env } from "../gateway/types";
-import { revokeFeatureSessions } from "../remote-relay/sessions";
+import { revokeRelaySessions } from "../remote-relay/sessions";
 import { organizationInviteHtml } from "../lib/email";
 import { enqueueEmail } from "../lib/queue";
 import {
@@ -170,7 +169,7 @@ organizations.put("/admin/:id", async (c) => {
     detail: body.data,
   });
   if (body.data.status === "suspended") {
-    await revokeFeatureSessions(
+    await revokeRelaySessions(
       c.env.DB,
       { kind: "organization_all", organizationId: organization.id },
       "organization_suspended",
@@ -198,10 +197,9 @@ organizations.put("/admin/:id/remote-relay", async (c) => {
     : null;
   if (!organization || !owner) return c.json({ error: "not_found" }, 404);
 
-  const granted = await grantEntitlement(c.env.DB, {
+  const granted = await saveRelayGrant(c.env.DB, {
     accountId: owner,
     organizationId,
-    feature: REMOTE_RELAY_FEATURE,
     actorId: adminId,
     ...body.data,
   });
@@ -234,7 +232,7 @@ async function sendInviteEmail(
 /** Remove o membro, derruba as sessões dele na organização e audita. */
 async function dropMember(c: Ctx, found: Access, targetId: string) {
   await removeMember(c.env.DB, found.organization.id, targetId);
-  await revokeFeatureSessions(
+  await revokeRelaySessions(
     c.env.DB,
     {
       kind: "member",
@@ -449,13 +447,12 @@ organizations.get("/:id/remote-relay", async (c) => {
   const found = await access(c, c.req.param("id"));
   if (isResponse(found)) return found;
 
-  const { decision, entitlement } = await decideOrganizationEntitlement(
+  const { decision, grant } = await decideOrganizationRelayGrant(
     c.env.DB,
     found.organization.id,
-    REMOTE_RELAY_FEATURE,
     new Date(),
   );
-  return c.json({ feature: REMOTE_RELAY_FEATURE, decision, entitlement });
+  return c.json({ decision, grant });
 });
 
 organizations.patch("/:id/members/:userId", async (c) => {
@@ -507,7 +504,7 @@ organizations.patch("/:id/members/:userId", async (c) => {
       detail: { from: target.status, to: body.data.status },
     });
     if (body.data.status === "suspended") {
-      await revokeFeatureSessions(
+      await revokeRelaySessions(
         c.env.DB,
         {
           kind: "member",

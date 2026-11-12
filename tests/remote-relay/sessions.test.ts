@@ -4,8 +4,8 @@ import { listAudit } from "../../src/audit/store";
 import { createSession } from "../../src/auth/session";
 import { remoteRelay } from "../../src/remote-relay/routes";
 import {
-  expireDueEntitlements,
-  grantEntitlement,
+  expireDueRelayGrants,
+  saveRelayGrant,
 } from "../../src/remote-relay/store";
 import { organizations } from "../../src/organizations/routes";
 
@@ -52,7 +52,6 @@ function request(
 const ent = (accountId: string, extra: Record<string, unknown> = {}) => ({
   accountId,
   organizationId: null,
-  feature: "remote_relay" as const,
   validFrom: iso(-1),
   validUntil: iso(30),
   limits: { maxConcurrentSessions: 2 },
@@ -82,9 +81,9 @@ const check = (token: string) =>
   request(remoteRelay, null, "POST", "/sessions/check", { token });
 
 describe("sessões de recurso", () => {
-  it("abre com entitlement ativo e confere; a validade respeita o fim do entitlement", async () => {
+  it("abre com grant ativo e confere; a validade respeita o fim do grant", async () => {
     const user = await makeUser();
-    await grantEntitlement(
+    await saveRelayGrant(
       env.DB,
       ent(user.userId, {
         validUntil: new Date(Date.now() + 60_000).toISOString(),
@@ -101,17 +100,16 @@ describe("sessões de recurso", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({
       allowed: true,
-      feature: "remote_relay",
-      entitlementRevision: 1,
+      grantRevision: 1,
     });
   });
 
-  it("nega sem entitlement, sem sessão web e com recurso inválido", async () => {
+  it("nega sem grant, sem sessão web e com recurso inválido", async () => {
     const user = await makeUser();
     const denied = await openSession(user);
     expect(denied.status).toBe(403);
     expect(denied.body).toEqual({
-      error: "entitlement_denied",
+      error: "grant_denied",
       reason: "missing",
     });
 
@@ -129,7 +127,7 @@ describe("sessões de recurso", () => {
 
   it("recusa token desconhecido, corpo inválido e sessão expirada", async () => {
     const user = await makeUser();
-    await grantEntitlement(env.DB, ent(user.userId));
+    await saveRelayGrant(env.DB, ent(user.userId));
     const { body } = await openSession(user);
 
     expect((await check("00")).status).toBe(401);
@@ -138,7 +136,7 @@ describe("sessões de recurso", () => {
     ).toBe(400);
 
     await env.DB.prepare(
-      "UPDATE feature_sessions SET expires_at = datetime('now', '-1 minute')",
+      "UPDATE relay_sessions SET expires_at = datetime('now', '-1 minute')",
     ).run();
     const expired = await check(body.token);
     expect(expired.status).toBe(401);
@@ -147,7 +145,7 @@ describe("sessões de recurso", () => {
 
   it("respeita o limite de sessões simultâneas, inclusive em pedidos concorrentes", async () => {
     const user = await makeUser();
-    await grantEntitlement(env.DB, ent(user.userId));
+    await saveRelayGrant(env.DB, ent(user.userId));
 
     const results = await Promise.all(
       Array.from({ length: 5 }, () => openSession(user)),
@@ -163,11 +161,11 @@ describe("sessões de recurso", () => {
   });
 });
 
-describe("mudança de entitlement derruba as sessões", () => {
+describe("mudança de grant derruba as sessões", () => {
   async function scenario() {
     const admin = await makeUser("admin");
     const user = await makeUser();
-    await grantEntitlement(env.DB, ent(user.userId));
+    await saveRelayGrant(env.DB, ent(user.userId));
     const { body } = await openSession(user);
     const put = (payload: Record<string, unknown>) =>
       request(remoteRelay, admin, "PUT", `/admin/${user.userId}`, payload);
@@ -175,8 +173,8 @@ describe("mudança de entitlement derruba as sessões", () => {
   }
 
   it.each([
-    ["revoked", "entitlement_revoked"],
-    ["suspended", "entitlement_suspended"],
+    ["revoked", "grant_revoked"],
+    ["suspended", "grant_suspended"],
   ])("status %s", async (status, reason) => {
     const { token, put } = await scenario();
     await put({ status, validFrom: iso(-1), validUntil: iso(30), limits: {} });
@@ -204,16 +202,16 @@ describe("mudança de entitlement derruba as sessões", () => {
     const res = await check(token);
     expect(res.status).toBe(401);
     expect(((await res.json()) as { reason: string }).reason).toBe(
-      "entitlement_downgraded",
+      "grant_downgraded",
     );
   });
 
   it("expiração no meio da sessão nega na próxima conferência", async () => {
     const user = await makeUser();
-    await grantEntitlement(env.DB, ent(user.userId));
+    await saveRelayGrant(env.DB, ent(user.userId));
     const { body } = await openSession(user);
     await env.DB.prepare(
-      "UPDATE entitlements SET valid_until = ? WHERE account_id = ?",
+      "UPDATE relay_grants SET valid_until = ? WHERE account_id = ?",
     )
       .bind(new Date(Date.now() - 1000).toISOString(), user.userId)
       .run();
@@ -221,32 +219,32 @@ describe("mudança de entitlement derruba as sessões", () => {
     const res = await check(body.token);
     expect(res.status).toBe(403);
     expect(await res.json()).toEqual({
-      error: "entitlement_denied",
-      reason: "entitlement_expired",
+      error: "grant_denied",
+      reason: "grant_expired",
     });
     expect((await check(body.token)).status).toBe(401);
   });
 
   it("o cron marca como expirado, audita e derruba as sessões", async () => {
     const user = await makeUser();
-    await grantEntitlement(env.DB, ent(user.userId));
+    await saveRelayGrant(env.DB, ent(user.userId));
     const { body } = await openSession(user);
     await env.DB.prepare(
-      "UPDATE entitlements SET valid_until = ? WHERE account_id = ?",
+      "UPDATE relay_grants SET valid_until = ? WHERE account_id = ?",
     )
       .bind(new Date(Date.now() - 1000).toISOString(), user.userId)
       .run();
 
-    expect(await expireDueEntitlements(env.DB)).toBeGreaterThanOrEqual(1);
-    expect(await expireDueEntitlements(env.DB)).toBe(0);
+    expect(await expireDueRelayGrants(env.DB)).toBeGreaterThanOrEqual(1);
+    expect(await expireDueRelayGrants(env.DB)).toBe(0);
 
     const res = await check(body.token);
     expect(res.status).toBe(401);
     expect(((await res.json()) as { reason: string }).reason).toBe(
-      "entitlement_expired",
+      "grant_expired",
     );
     const events = await listAudit(env.DB, { accountId: user.userId }, 10);
-    expect(events.map((e) => e.action)).toContain("entitlement.expired");
+    expect(events.map((e) => e.action)).toContain("relay_grant.expired");
   });
 });
 
@@ -277,7 +275,7 @@ describe("sessões de organização", () => {
     return { admin, owner, member, outsider, orgId };
   }
 
-  it("só membros usam o entitlement da organização; quem não participa recebe 404", async () => {
+  it("só membros usam o grant da organização; quem não participa recebe 404", async () => {
     const { member, outsider, orgId } = await orgScenario();
     expect((await openSession(member, orgId)).status).toBe(201);
     expect((await openSession(outsider, orgId)).status).toBe(404);
@@ -340,7 +338,7 @@ describe("sessões de organização", () => {
     ).toBe("organization_suspended");
   });
 
-  it("revogar o entitlement da organização derruba as sessões dos membros", async () => {
+  it("revogar o grant da organização derruba as sessões dos membros", async () => {
     const { admin, member, orgId } = await orgScenario();
     const { body } = await openSession(member, orgId);
 
@@ -380,10 +378,10 @@ describe("auditoria", () => {
     };
     expect(events.map((e) => e.action)).toEqual([
       "access.denied",
-      "entitlement.revoked",
+      "relay_grant.revoked",
       "access.granted",
-      "entitlement.renewed",
-      "entitlement.granted",
+      "relay_grant.renewed",
+      "relay_grant.granted",
     ]);
     expect(events.at(-1)?.actorId).toBe(admin.userId);
 

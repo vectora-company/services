@@ -13,7 +13,7 @@ export const RemoteSessionSchema = z
     hostId: IdSchema,
     deviceId: IdSchema.nullable(),
     accountId: IdSchema,
-    entitlementRevision: z.number().int().min(0),
+    grantRevision: z.number().int().min(0),
     createdAt: TimestampSchema,
     expiresAt: TimestampSchema,
   })

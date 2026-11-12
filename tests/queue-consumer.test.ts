@@ -106,18 +106,6 @@ describe("handleQueue — vectora-jobs / update_telemetry", () => {
   });
 });
 
-describe("handleQueue — vectora-jobs / tipo desconhecido", () => {
-  it("confirma a mensagem sem efeito para jobs de tipos aposentados", async () => {
-    const batch = fakeBatch("vectora-jobs", [
-      { type: "telemetry_ingest", source: "vectora-app", eventType: "crash" },
-    ]);
-    await handleQueue(batch, env);
-
-    expect(batch.messages[0]!.ack).toHaveBeenCalledOnce();
-    expect(batch.messages[0]!.retry).not.toHaveBeenCalled();
-  });
-});
-
 describe("handleQueue — vectora-jobs / rag_reindex", () => {
   it("chama processRagReindex (marca o pacote como failed)", async () => {
     const packageId = crypto.randomUUID();

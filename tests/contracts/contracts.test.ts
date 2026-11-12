@@ -4,13 +4,13 @@ import {
   CommandAckSchema,
   CommandEnvelopeSchema,
   DevicePairingSchema,
-  EntitlementSchema,
+  RelayGrantSchema,
   EventEnvelopeSchema,
   PrincipalSchema,
   REMOTE_OPERATIONS,
   RemoteSessionSchema,
   cursorAction,
-  evaluateEntitlement,
+  evaluateRelayGrant,
   negotiateMajor,
   pairingState,
 } from "../../src/contracts";
@@ -20,7 +20,7 @@ describe("fixtures v1 continuam válidos", () => {
   it.each([
     ["principal de conta", PrincipalSchema, fx.accountPrincipal],
     ["principal de dispositivo", PrincipalSchema, fx.devicePrincipal],
-    ["entitlement", EntitlementSchema, fx.entitlement],
+    ["grant", RelayGrantSchema, fx.grant],
     ["pareamento", DevicePairingSchema, fx.pairing],
     ["comando", CommandEnvelopeSchema, fx.command],
     ["confirmação", CommandAckSchema, fx.ack],
@@ -33,15 +33,15 @@ describe("fixtures v1 continuam válidos", () => {
 
 describe("os contratos recusam entrada malformada", () => {
   it.each([
-    ["campo desconhecido", { ...fx.entitlement, extra: 1 }],
-    ["versão de schema errada", { ...fx.entitlement, schemaVersion: 2 }],
-    ["status inválido", { ...fx.entitlement, status: "gold" }],
-    ["revisão negativa", { ...fx.entitlement, revision: -1 }],
-    ["data fora do formato", { ...fx.entitlement, validUntil: "amanhã" }],
-    ["id com caractere de caminho", { ...fx.entitlement, accountId: "../x" }],
-    ["id vazio", { ...fx.entitlement, accountId: "" }],
-  ])("entitlement: %s", (_name, payload) => {
-    expect(EntitlementSchema.safeParse(payload).success).toBe(false);
+    ["campo desconhecido", { ...fx.grant, extra: 1 }],
+    ["versão de schema errada", { ...fx.grant, schemaVersion: 2 }],
+    ["status inválido", { ...fx.grant, status: "gold" }],
+    ["revisão negativa", { ...fx.grant, revision: -1 }],
+    ["data fora do formato", { ...fx.grant, validUntil: "amanhã" }],
+    ["id com caractere de caminho", { ...fx.grant, accountId: "../x" }],
+    ["id vazio", { ...fx.grant, accountId: "" }],
+  ])("grant: %s", (_name, payload) => {
+    expect(RelayGrantSchema.safeParse(payload).success).toBe(false);
   });
 
   it("comando só aceita operação da lista positiva", () => {
@@ -104,57 +104,49 @@ describe("negociação de versão", () => {
   });
 });
 
-describe("evaluateEntitlement", () => {
+describe("evaluateRelayGrant", () => {
   const at = (iso: string) => new Date(iso);
 
-  it("libera dentro da validade e do recurso pedido", () => {
-    expect(
-      evaluateEntitlement(fx.entitlement, "remote_relay", at(fx.NOW)),
-    ).toEqual({ allowed: true });
+  it("libera dentro da validade", () => {
+    expect(evaluateRelayGrant(fx.grant, at(fx.NOW))).toEqual({ allowed: true });
   });
 
   it.each([
     [
       "antes da vigência",
-      { ...fx.entitlement, validFrom: "2026-12-01T00:00:00.000Z" },
+      { ...fx.grant, validFrom: "2026-12-01T00:00:00.000Z" },
       "not_yet_valid",
     ],
     [
       "expirado",
-      { ...fx.entitlement, validUntil: "2026-11-01T00:00:00.000Z" },
+      { ...fx.grant, validUntil: "2026-11-01T00:00:00.000Z" },
       "expired",
     ],
-    ["revogado", { ...fx.entitlement, status: "revoked" }, "revoked"],
-    ["suspenso", { ...fx.entitlement, status: "suspended" }, "suspended"],
-    [
-      "recurso diferente",
-      { ...fx.entitlement, feature: "unknown_feature" },
-      "wrong_feature",
-    ],
+    ["revogado", { ...fx.grant, status: "revoked" }, "revoked"],
+    ["suspenso", { ...fx.grant, status: "suspended" }, "suspended"],
   ])("nega: %s", (_name, ent, reason) => {
-    expect(
-      evaluateEntitlement(ent as never, "remote_relay", at(fx.NOW)),
-    ).toEqual({ allowed: false, reason });
+    expect(evaluateRelayGrant(ent as never, at(fx.NOW))).toEqual({
+      allowed: false,
+      reason,
+    });
   });
 
-  it("nega quando não há entitlement e quando o relógio é inválido", () => {
-    expect(evaluateEntitlement(null, "remote_relay", at(fx.NOW))).toEqual({
+  it("nega quando não há grant e quando o relógio é inválido", () => {
+    expect(evaluateRelayGrant(null, at(fx.NOW))).toEqual({
       allowed: false,
       reason: "missing",
     });
-    expect(
-      evaluateEntitlement(fx.entitlement, "remote_relay", new Date("x")),
-    ).toEqual({ allowed: false, reason: "invalid_clock" });
+    expect(evaluateRelayGrant(fx.grant, new Date("x"))).toEqual({
+      allowed: false,
+      reason: "invalid_clock",
+    });
   });
 
   it("a borda final da validade já está expirada", () => {
-    expect(
-      evaluateEntitlement(
-        fx.entitlement,
-        "remote_relay",
-        at(fx.entitlement.validUntil),
-      ),
-    ).toEqual({ allowed: false, reason: "expired" });
+    expect(evaluateRelayGrant(fx.grant, at(fx.grant.validUntil))).toEqual({
+      allowed: false,
+      reason: "expired",
+    });
   });
 });
 

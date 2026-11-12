@@ -1,7 +1,7 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { createSession } from "../../src/auth/session";
-import { getOrganizationEntitlement } from "../../src/remote-relay/store";
+import { getOrganizationRelayGrant } from "../../src/remote-relay/store";
 import { organizations } from "../../src/organizations/routes";
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -440,7 +440,7 @@ describe("assentos e suspensão da organização", () => {
   });
 });
 
-describe("entitlement da organização", () => {
+describe("grant da organização", () => {
   const grant = (platform: Actor, orgId: string, body: unknown) =>
     call(platform, "PUT", `/admin/${orgId}/remote-relay`, body);
 
@@ -458,9 +458,7 @@ describe("entitlement da organização", () => {
       limits: { maxDevices: 5 },
     });
     expect(granted.status).toBe(200);
-    expect(
-      await getOrganizationEntitlement(env.DB, orgId, "remote_relay"),
-    ).toMatchObject({
+    expect(await getOrganizationRelayGrant(env.DB, orgId)).toMatchObject({
       organizationId: orgId,
       accountId: owner.userId,
       revision: 1,
@@ -477,7 +475,7 @@ describe("entitlement da organização", () => {
     );
   });
 
-  it("a organização sem entitlement é negada com o motivo, e revogar nega de novo", async () => {
+  it("a organização sem grant é negada com o motivo, e revogar nega de novo", async () => {
     const platform = await makeUser("admin");
     const owner = await makeUser();
     const orgId = await createOrg(owner);
@@ -506,7 +504,7 @@ describe("entitlement da organização", () => {
     });
   });
 
-  it("a transferência de propriedade leva o entitlement para a nova conta", async () => {
+  it("a transferência de propriedade leva o grant para a nova conta", async () => {
     const platform = await makeUser("admin");
     const owner = await makeUser();
     const next = await makeUser();
@@ -520,10 +518,9 @@ describe("entitlement da organização", () => {
 
     await call(owner, "POST", `/${orgId}/transfer`, { userId: next.userId });
 
-    expect(
-      (await getOrganizationEntitlement(env.DB, orgId, "remote_relay"))
-        ?.accountId,
-    ).toBe(next.userId);
+    expect((await getOrganizationRelayGrant(env.DB, orgId))?.accountId).toBe(
+      next.userId,
+    );
   });
 
   it("valida recurso, corpo e organização na concessão", async () => {

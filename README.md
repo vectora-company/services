@@ -76,7 +76,7 @@ handler):
   `gdpr_delete_user` por usuário expirado (hard-delete de verdade acontece
   no consumer, `hardDeleteOneUser`).
 - `/remote-relay/*` — **Pro.** `GET /` devolve a decisão do servidor (liberado ou o motivo da negativa) e o direito de uso da própria conta; `POST /sessions` abre uma sessão; `POST /sessions/check` (público, o token é a credencial) a confere; `/admin/*` concede, suspende e audita. Detalhes em [docs/remote-relay.md](docs/remote-relay.md).
-- `/organizations/*` — **Pro.** organizações com membros e papéis: `POST /` cria (quem cria é owner), `GET /` e `GET /:id` listam as suas, `/:id/members` lista, altera (`PATCH`) e remove (`DELETE`) membros conforme o papel, `POST /:id/transfer` passa a propriedade; `PUT /admin/:id` define assentos e suspensão e `PUT /admin/:id/entitlements/:feature` concede entitlement à organização (só administrador); `GET /:id/entitlements/:feature` devolve a decisão para membros. Convites: `POST /:id/invites` (owner/admin; ocupa assento, expira em 7 dias, token só no email), `GET` lista pendentes, `DELETE /:id/invites/:inviteId` revoga, `POST /:id/invites/:inviteId/resend` reenvia com token novo e `POST /invites/accept` consome o convite (uso único, só a conta do email convidado). `GET /:id/audit` lista a auditoria da organização (owner/admin).
+- `/organizations/*` — **Pro.** organizações com membros e papéis: `POST /` cria (quem cria é owner), `GET /` e `GET /:id` listam as suas, `/:id/members` lista, altera (`PATCH`) e remove (`DELETE`) membros conforme o papel, `POST /:id/transfer` passa a propriedade; `PUT /admin/:id` define assentos e suspensão e `PUT /admin/:id/remote-relay` concede o direito de uso do relay à organização (só administrador); `GET /:id/remote-relay` devolve a decisão para membros. Convites: `POST /:id/invites` (owner/admin; ocupa assento, expira em 7 dias, token só no email), `GET` lista pendentes, `DELETE /:id/invites/:inviteId` revoga, `POST /:id/invites/:inviteId/resend` reenvia com token novo e `POST /invites/accept` consome o convite (uso único, só a conta do email convidado). `GET /:id/audit` lista a auditoria da organização (owner/admin).
 - `/waitlist` — **público.** Inscrição na lista de espera, com Turnstile.
 - `/memory-buckets/*` — **Free** (Library). Catálogo + download de bancos RAG pré-indexados (Fase E
   segue fora de escopo — nenhum pacote real ainda). `POST /:id/reindex`
@@ -99,7 +99,7 @@ handler):
 - KV `KV` — config de canais/rollout/quarentena do updates.
 - D1 `DB` (`vectora-db`) — users/sessions/tokens/subscriptions/license_checks/
   payment_events/email_verifications/rag_packages e
-  entitlements (`migrations/`).
+  direitos de uso (`migrations/`).
 - Cron Trigger diário (`[triggers]`) — GDPR (enfileira, não deleta direto).
 - Queue `vectora-email` (producer `EMAIL_QUEUE`) — todo `sendEmail` real
   passa por aqui; consumer em `src/queue-consumer.ts`, DLQ

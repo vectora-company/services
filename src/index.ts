@@ -36,8 +36,8 @@ import { registry } from "./registry/routes";
 import { waitlist } from "./waitlist/routes";
 import { runDiscovery } from "./registry/discovery";
 import { remoteRelay } from "./remote-relay/routes";
-import { expireDueEntitlements } from "./remote-relay/store";
-import { reconcileSubscriptionEntitlements } from "./remote-relay/subscription";
+import { expireDueRelayGrants } from "./remote-relay/store";
+import { reconcileSubscriptionRelayGrants } from "./remote-relay/subscription";
 import { organizations } from "./organizations/routes";
 import { handleQueue } from "./queue-consumer";
 import type { Env } from "./gateway/types";
@@ -127,8 +127,8 @@ export default {
     ctx.waitUntil(enqueueExpiredUserDeletions(env).then(() => undefined));
     ctx.waitUntil(expireGiftSubscriptions(env.DB).then(() => undefined));
     ctx.waitUntil(
-      reconcileSubscriptionEntitlements(env.DB)
-        .then(() => expireDueEntitlements(env.DB))
+      reconcileSubscriptionRelayGrants(env.DB)
+        .then(() => expireDueRelayGrants(env.DB))
         .then(() => undefined),
     );
     ctx.waitUntil(runDiscovery(env));

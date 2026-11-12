@@ -1,34 +1,30 @@
 /**
- * entitlements/ — decisão de acesso a recursos feita no servidor. Toda rota é
+ * grants/ — decisão de acesso a recursos feita no servidor. Toda rota é
  * autenticada por sessão web; a concessão é restrita a administradores. Uma
- * conta só enxerga o próprio entitlement.
+ * conta só enxerga o próprio grant.
  */
 import { Hono } from "hono";
 import { z } from "zod";
 import { requireAdmin } from "../auth/roles";
 import { requireUserId } from "../auth/routes";
 import { clampLimit, listAudit, recordAudit } from "../audit/store";
-import {
-  REMOTE_RELAY_FEATURE,
-  TimestampSchema,
-  evaluateEntitlement,
-} from "../contracts";
+import { TimestampSchema, evaluateRelayGrant } from "../contracts";
 import type { Env } from "../gateway/types";
 import { getMembership, getOrganization } from "../organizations/store";
 import {
-  createFeatureSession,
-  findFeatureSession,
-  revokeFeatureSessions,
+  createRelaySession,
+  findRelaySession,
+  revokeRelaySessions,
   revokeReasonFor,
   type RevokeReason,
 } from "./sessions";
 import {
-  decideEntitlement,
-  getEntitlement,
-  getOrganizationEntitlement,
-  grantEntitlement,
+  decideRelayGrant,
+  getRelayGrant,
+  getOrganizationRelayGrant,
+  saveRelayGrant,
 } from "./store";
-import { syncSubscriptionEntitlements } from "./subscription";
+import { syncSubscriptionRelayGrant } from "./subscription";
 
 export const remoteRelay = new Hono<{ Bindings: Env }>();
 
@@ -50,14 +46,13 @@ remoteRelay.get("/", async (c) => {
   const userId = await requireUserId(c);
   if (!userId) return c.json({ error: "unauthorized" }, 401);
 
-  await syncSubscriptionEntitlements(c.env.DB, userId);
-  const { decision, entitlement } = await decideEntitlement(
+  await syncSubscriptionRelayGrant(c.env.DB, userId);
+  const { decision, grant } = await decideRelayGrant(
     c.env.DB,
     userId,
-    REMOTE_RELAY_FEATURE,
     new Date(),
   );
-  return c.json({ feature: REMOTE_RELAY_FEATURE, decision, entitlement });
+  return c.json({ decision, grant });
 });
 
 remoteRelay.put("/admin/:accountId", async (c) => {
@@ -72,10 +67,9 @@ remoteRelay.put("/admin/:accountId", async (c) => {
   }
 
   try {
-    const granted = await grantEntitlement(c.env.DB, {
+    const granted = await saveRelayGrant(c.env.DB, {
       accountId: c.req.param("accountId"),
       organizationId: null,
-      feature: REMOTE_RELAY_FEATURE,
       actorId: adminId,
       ...body.data,
     });
@@ -84,9 +78,7 @@ remoteRelay.put("/admin/:accountId", async (c) => {
     if (error instanceof Error && error.message === "conta inexistente") {
       return c.json({ error: "account_not_found" }, 404);
     }
-    console.error("entitlements: falha ao conceder", {
-      feature: REMOTE_RELAY_FEATURE,
-    });
+    console.error("grants: falha ao conceder", {});
     return c.json({ error: "internal_error" }, 500);
   }
 });
@@ -122,42 +114,32 @@ remoteRelay.post("/sessions", async (c) => {
     }
   }
 
-  if (!organizationId) await syncSubscriptionEntitlements(c.env.DB, userId);
-  const entitlement = organizationId
-    ? await getOrganizationEntitlement(
-        c.env.DB,
-        organizationId,
-        REMOTE_RELAY_FEATURE,
-      )
-    : await getEntitlement(c.env.DB, userId, null, REMOTE_RELAY_FEATURE);
-  const decision = evaluateEntitlement(
-    entitlement,
-    REMOTE_RELAY_FEATURE,
-    new Date(),
-  );
+  if (!organizationId) await syncSubscriptionRelayGrant(c.env.DB, userId);
+  const grant = organizationId
+    ? await getOrganizationRelayGrant(c.env.DB, organizationId)
+    : await getRelayGrant(c.env.DB, userId, null);
+  const decision = evaluateRelayGrant(grant, new Date());
   const audit = {
     actorId: userId,
     accountId: userId,
     organizationId,
-    feature: REMOTE_RELAY_FEATURE,
   };
-  if (!decision.allowed || !entitlement) {
+  if (!decision.allowed || !grant) {
     const reason = decision.allowed ? "missing" : decision.reason;
     await recordAudit(c.env.DB, {
       ...audit,
       action: "access.denied",
       detail: { reason },
     });
-    return c.json({ error: "entitlement_denied", reason }, 403);
+    return c.json({ error: "grant_denied", reason }, 403);
   }
 
-  const session = await createFeatureSession(c.env.DB, {
+  const session = await createRelaySession(c.env.DB, {
     accountId: userId,
     organizationId,
-    feature: REMOTE_RELAY_FEATURE,
-    entitlementRevision: entitlement.revision,
-    entitlementValidUntil: entitlement.validUntil,
-    maxConcurrentSessions: entitlement.limits.maxConcurrentSessions,
+    grantRevision: grant.revision,
+    grantValidUntil: grant.validUntil,
+    maxConcurrentSessions: grant.limits.maxConcurrentSessions,
   });
   if (!session) {
     await recordAudit(c.env.DB, {
@@ -170,13 +152,13 @@ remoteRelay.post("/sessions", async (c) => {
   await recordAudit(c.env.DB, {
     ...audit,
     action: "access.granted",
-    detail: { sessionId: session.id, revision: entitlement.revision },
+    detail: { sessionId: session.id, revision: grant.revision },
   });
   return c.json(
     {
       token: session.token,
       expiresAt: session.expiresAt,
-      entitlementRevision: entitlement.revision,
+      grantRevision: grant.revision,
     },
     201,
   );
@@ -192,7 +174,7 @@ remoteRelay.post("/sessions/check", async (c) => {
   );
   if (!body.success) return c.json({ error: "invalid_body" }, 400);
 
-  const session = await findFeatureSession(c.env.DB, body.data.token);
+  const session = await findRelaySession(c.env.DB, body.data.token);
   if (!session) return c.json({ error: "invalid_session" }, 401);
   if (session.revokedAt) {
     return c.json(
@@ -203,7 +185,7 @@ remoteRelay.post("/sessions/check", async (c) => {
   if (session.expired) return c.json({ error: "session_expired" }, 401);
 
   const deny = async (reason: RevokeReason, status: 401 | 403) => {
-    await revokeFeatureSessions(
+    await revokeRelaySessions(
       c.env.DB,
       { kind: "session", id: session.id },
       reason,
@@ -213,10 +195,9 @@ remoteRelay.post("/sessions/check", async (c) => {
       actorId: session.accountId,
       accountId: session.accountId,
       organizationId: session.organizationId,
-      feature: session.feature,
       detail: { reason, sessionId: session.id },
     });
-    return c.json({ error: "entitlement_denied", reason }, status);
+    return c.json({ error: "grant_denied", reason }, status);
   };
 
   if (session.organizationId) {
@@ -232,21 +213,13 @@ remoteRelay.post("/sessions/check", async (c) => {
   }
 
   if (!session.organizationId) {
-    await syncSubscriptionEntitlements(c.env.DB, session.accountId);
+    await syncSubscriptionRelayGrant(c.env.DB, session.accountId);
   }
-  const entitlement = session.organizationId
-    ? await getOrganizationEntitlement(
-        c.env.DB,
-        session.organizationId,
-        session.feature,
-      )
-    : await getEntitlement(c.env.DB, session.accountId, null, session.feature);
-  const decision = evaluateEntitlement(
-    entitlement,
-    session.feature,
-    new Date(),
-  );
-  if (!decision.allowed || !entitlement) {
+  const grant = session.organizationId
+    ? await getOrganizationRelayGrant(c.env.DB, session.organizationId)
+    : await getRelayGrant(c.env.DB, session.accountId, null);
+  const decision = evaluateRelayGrant(grant, new Date());
+  if (!decision.allowed || !grant) {
     return deny(
       revokeReasonFor(decision.allowed ? "missing" : decision.reason),
       403,
@@ -254,8 +227,7 @@ remoteRelay.post("/sessions/check", async (c) => {
   }
   return c.json({
     allowed: true,
-    feature: session.feature,
-    entitlementRevision: entitlement.revision,
+    grantRevision: grant.revision,
     expiresAt: session.expiresAt,
   });
 });
