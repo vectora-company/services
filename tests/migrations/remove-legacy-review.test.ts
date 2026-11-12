@@ -23,7 +23,7 @@ describe("migration 0005 — remoção da integração antiga", () => {
       .bind(userId, `${userId}@example.com`, "hash")
       .run();
 
-    await env.DB.prepare("DROP TABLE entitlements").run();
+    await env.DB.prepare("DROP TABLE IF EXISTS entitlements").run();
     await env.DB.prepare(
       `
       CREATE TABLE entitlements (
