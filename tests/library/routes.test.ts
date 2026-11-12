@@ -491,3 +491,41 @@ describe("GET /library/status/:kind", () => {
     expect((await get("/status/memory-buckets")).status).toBe(400);
   });
 });
+
+describe("Library e exclusão de conta", () => {
+  it("recusa slug com barra ou caracteres de caminho", async () => {
+    const { token } = await createUser("user");
+    for (const name of ["../escape", "dono/bucket", "-começa-com-hífen"]) {
+      const form = new FormData();
+      form.set("name", name);
+      form.set("embed_model", "m");
+      form.set("file", new File(["x"], "b.lance"), "b.lance");
+      const res = await library.request(
+        "/memory-buckets",
+        authed(token, { method: "POST", body: form }),
+        env,
+      );
+      expect(res.status, name).toBe(400);
+      expect((await res.json<{ error: string }>()).error).toBe("invalid_slug");
+    }
+  });
+
+  it("apagar a conta mantém a entrada publicada sem o publicador", async () => {
+    const { userId } = await createUser("user");
+    await seed({
+      kind: "memory-buckets",
+      slug: "orfao-gdpr",
+      name: "Órfão",
+      description: "d",
+      origin: "community",
+      publisherId: userId,
+    });
+    const { hardDeleteOneUser } = await import("../../src/gdpr/routes");
+    await hardDeleteOneUser(env, userId);
+
+    const row = await env.DB.prepare(
+      "SELECT publisher_id FROM library_entries WHERE kind = 'memory-buckets' AND slug = 'orfao-gdpr'",
+    ).first<{ publisher_id: string | null }>();
+    expect(row).toEqual({ publisher_id: null });
+  });
+});

@@ -223,6 +223,10 @@ library.post("/:kind", async (c) => {
     package_name?: string;
   };
   const slug = manifest.package_name || manifest.name;
+  // O app instala o bucket pelo slug e o usa em nome de diretório.
+  if (!/^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,119}$/u.test(slug)) {
+    return c.json({ error: "invalid_slug" }, 400);
+  }
 
   const existing = await getEntry(c.env.DB, kind.name, slug);
   if (

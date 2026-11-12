@@ -12,7 +12,7 @@ CREATE TABLE IF NOT EXISTS library_entries (
   category         TEXT,
   tags             TEXT NOT NULL DEFAULT '[]',
   origin           TEXT NOT NULL DEFAULT 'curated' CHECK (origin IN ('curated', 'official', 'github', 'community')),
-  publisher_id     TEXT REFERENCES users(id),
+  publisher_id     TEXT REFERENCES users(id) ON DELETE SET NULL,
   verified         INTEGER NOT NULL DEFAULT 0,
   vectora_verified INTEGER NOT NULL DEFAULT 0,
   downloads_count  INTEGER NOT NULL DEFAULT 0,

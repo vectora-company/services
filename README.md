@@ -131,9 +131,11 @@ Em um banco existente, execute as migrations pendentes:
 
 ```bash
 pnpm install --frozen-lockfile
-bash scripts/d1_catalog_preflight.sh
 pnpm exec wrangler d1 migrations apply vectora-db --remote
 ```
+
+O `scons prod` faz o mesmo e, antes das migrations, completa as colunas dos
+catálogos antigos que a migration `0008` copia para a Library.
 
 O bootstrap só é aplicado quando a tabela principal `users` ainda não existe.
 Em deploys seguintes, o workflow aplica as migrations versionadas pendentes.
