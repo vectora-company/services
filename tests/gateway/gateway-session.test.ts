@@ -30,17 +30,14 @@ async function register(
   vectora_token ??= await makeProVectoraToken();
   return SELF.fetch("https://gateway.vectora.chat/register", {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${env.VECTORA_APP_SECRET}`,
-    },
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ fingerprint, vectora_token }),
   });
 }
 
 // Testes que só passam pelo Worker (sem tocar Durable Object) — rodam em todos OS.
 describe("POST /register", () => {
-  it("retorna token e subdomínio pra request autenticado com VECTORA_APP_SECRET", async () => {
+  it("retorna token e subdomínio pra request autenticado com o token de licença Pro", async () => {
     const res = await register("fp-test");
     expect(res.status).toBe(200);
     const data = (await res.json()) as {
@@ -57,28 +54,24 @@ describe("POST /register", () => {
     expect(data.connector_secret).toMatch(/^[A-Za-z0-9_-]{43}$/);
   });
 
-  it("retorna 401 sem o Authorization header", async () => {
-    const res = await SELF.fetch("https://gateway.vectora.chat/register", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ fingerprint: "fp-test" }),
-    });
-    expect(res.status).toBe(401);
-  });
-
-  it("retorna 401 com VECTORA_APP_SECRET errado", async () => {
+  it("retorna 400 sem vectora_token (nenhum segredo de app é aceito no lugar)", async () => {
     const res = await SELF.fetch("https://gateway.vectora.chat/register", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: "Bearer secret-errado",
+        Authorization: "Bearer qualquer-segredo-legado",
       },
       body: JSON.stringify({ fingerprint: "fp-test" }),
     });
-    expect(res.status).toBe(401);
+    expect(res.status).toBe(400);
   });
 
-  it("duas instalações diferentes com o MESMO VECTORA_APP_SECRET fixo autenticam (prova o fix da rodada anterior — JWT por-instalação nunca batia com um secret único)", async () => {
+  it("retorna 403 com vectora_token inválido", async () => {
+    const res = await register("fp-test", "vectora-token-que-nao-existe");
+    expect(res.status).toBe(403);
+  });
+
+  it("duas instalações diferentes com tokens de licença Pro autenticam", async () => {
     const first = await register("fp-installation-1");
     const second = await register("fp-installation-2");
     expect(first.status).toBe(200);
@@ -88,10 +81,7 @@ describe("POST /register", () => {
   it("retorna 400 para body malformado", async () => {
     const res = await SELF.fetch("https://gateway.vectora.chat/register", {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${env.VECTORA_APP_SECRET}`,
-      },
+      headers: { "Content-Type": "application/json" },
       body: "not-json",
     });
     expect(res.status).toBe(400);
@@ -100,10 +90,7 @@ describe("POST /register", () => {
   it("retorna 400 quando falta fingerprint", async () => {
     const res = await SELF.fetch("https://gateway.vectora.chat/register", {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${env.VECTORA_APP_SECRET}`,
-      },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ vectora_token: await makeProVectoraToken() }),
     });
     expect(res.status).toBe(400);

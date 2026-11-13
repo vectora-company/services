@@ -54,8 +54,7 @@ export class GatewaySession implements DurableObject {
    * podia chamar `{token}.vectora.chat/_revoke` direto e derrubar a
    * sessão de outro usuário, `/_health` pra sondar se alguém está
    * conectado sem autenticação. GATEWAY_INTERNAL_SECRET (dedicado, nunca
-   * distribuído a nenhum client — diferente do VECTORA_APP_SECRET, que
-   * todo build do produto conhece) prova que a chamada veio do próprio
+   * distribuído a nenhum client) prova que a chamada veio do próprio
    * Worker, não de fora. */
   private isInternalCall(request: Request): boolean {
     const auth = request.headers.get("X-Vectora-Internal") ?? "";

@@ -15,7 +15,6 @@ interface __BaseEnv_Env {
   APP_URL: "https://vectora.company";
   GATEWAY_URL: "https://gateway.vectora.chat";
   GATEWAY_HMAC_SECRET: string;
-  VECTORA_APP_SECRET: string;
   VECTORA_OAUTH_SECRET: string;
   GATEWAY_SESSION: DurableObjectNamespace<import("./src/index").GatewaySession>;
 }
@@ -42,7 +41,6 @@ declare namespace NodeJS {
         | "APP_URL"
         | "GATEWAY_URL"
         | "GATEWAY_HMAC_SECRET"
-        | "VECTORA_APP_SECRET"
         | "VECTORA_OAUTH_SECRET"
       >
     > {}

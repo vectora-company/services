@@ -99,9 +99,8 @@ name = "AUTH_LOGIN_LIMITER"
 namespace_id = "1002"
 simple = { limit = 10, period = 60 }
 
-# POST /register (gateway) já exige VECTORA_APP_SECRET (embutido no
-# binário) — isso é defesa em profundidade contra automação em massa
-# batendo o endpoint, não a proteção primária.
+# POST /register e /authorize (gateway) autenticam pelo token de licença Pro;
+# este limite por IP vem antes de qualquer consulta ao banco.
 [[ratelimits]]
 name = "GATEWAY_LIMITER"
 namespace_id = "1003"
@@ -143,13 +142,6 @@ GATEWAY_URL = "https://gateway.vectora.chat"
 OAUTH_PUBLIC_URL = "https://services.vectora.company"
 
 # Secrets (não vão neste arquivo — `wrangler secret put <nome>`):
-#   VECTORA_APP_SECRET     — gateway: secret fixo por produto (embutido no
-#                            binário Nuitka, igual pra toda instalação) que
-#                            autentica POST /register. Substitui o antigo
-#                            VECTORA_JWT_SECRET (JWT por-instalação que nunca
-#                            batia com um secret único no Worker — o "sub"
-#                            do JWT sempre foi a constante "relay-system",
-#                            então essa granularidade nunca existiu de fato).
 #   GATEWAY_INTERNAL_SECRET — gateway: só o Worker conhece, autentica chamadas
 #                            internas do gatewayHandler pro GatewaySession
 #                            (/_health, /_revoke, /_set-secret) — nunca
