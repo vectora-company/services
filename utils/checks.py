@@ -249,6 +249,9 @@ def no_plan_main(argv: list[str]) -> int:
             not in {
                 "utils/checks.py",
                 "utils/test_checks.py",
+                # Gerado pelo Wrangler (`wrangler types`) com a documentação
+                # das APIs do runtime; não é código escrito à mão.
+                "worker-configuration.d.ts",
             }
         ]
     had_violation = False

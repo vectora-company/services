@@ -205,6 +205,24 @@ class TestMain:
         path = _write(tmp_path, "a.py", "# Sprint 1\nx = 1\n")
         assert no_plan_main([path]) == 1
 
+    def test_arquivo_gerado_pelo_wrangler_fica_fora_do_modo_changed(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """`worker-configuration.d.ts` é gerado e traz a documentação do runtime
+        (com a expressão "pull request"); não deve reprovar o hook."""
+        import subprocess
+
+        _write(tmp_path, "worker-configuration.d.ts", "/* pull request */\n")
+        monkeypatch.chdir(tmp_path)
+
+        def fake_run(*_args: object, **_kwargs: object) -> object:
+            return subprocess.CompletedProcess(
+                args=[], returncode=0, stdout="worker-configuration.d.ts\n", stderr=""
+            )
+
+        monkeypatch.setattr(checks.subprocess, "run", fake_run)
+        assert no_plan_main(["--changed"]) == 0
+
     def test_erro_borda_arquivo_inexistente_nao_lanca_excecao(self) -> None:
         """Verifica o comportamento de erro borda arquivo inexistente nao lanca excecao."""
         assert no_plan_main(["C:/caminho/que/nao/existe.py"]) == 0
