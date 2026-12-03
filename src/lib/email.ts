@@ -51,7 +51,7 @@ function shell(bodyHtml: string): string {
 
 // #2563eb é o azul de marca (mesmo accent do produto e do site) — os
 // CTAs de email usavam um verde (#4ade80) sem relação com a identidade
-// visual do resto do Vectora.
+// visual do resto da Vectora.
 const BRAND_BLUE = "#2563eb";
 
 export function verifyEmailHtml(name: string, verifyUrl: string): string {
@@ -63,7 +63,7 @@ export function verifyEmailHtml(name: string, verifyUrl: string): string {
 
 export function magicLinkHtml(loginUrl: string): string {
   return shell(`
-    <p style="color:#94a3b8;font-size:14px">Clique no link abaixo para entrar no Vectora. Expira em 15 minutos.</p>
+    <p style="color:#94a3b8;font-size:14px">Clique no link abaixo para entrar na Vectora. Expira em 15 minutos.</p>
     <a href="${loginUrl}" style="display:inline-block;background:${BRAND_BLUE};color:#fff;padding:12px 24px;border-radius:12px;text-decoration:none;font-size:14px;font-weight:600;margin:16px 0">Entrar →</a>
   `);
 }
@@ -90,7 +90,7 @@ export function invoiceFailedHtml(name: string, amount: string): string {
 
 export function waitlistJoinedHtml(): string {
   return shell(`
-    <p style="color:#94a3b8;font-size:14px">Você entrou na lista de espera do Vectora. Avisaremos quando o acesso estiver disponível.</p>
+    <p style="color:#94a3b8;font-size:14px">Você entrou na lista de espera da Vectora. Avisaremos quando o acesso estiver disponível.</p>
     <p style="color:#94a3b8;font-size:14px">Enquanto isso, acesse <a href="https://docs.vectora.company" style="color:#4ade80">a documentação</a> para saber mais.</p>
   `);
 }
@@ -102,7 +102,7 @@ export function giftReceivedHtml(
 ): string {
   return shell(`
     <p style="color:#4ade80;font-size:14px;font-weight:600">🎁 Você recebeu um presente</p>
-    <p style="color:#94a3b8;font-size:14px">Você recebeu o Vectora Pro de presente de <strong>${granterName}</strong>! Duração: <strong>${durationLabel}</strong>.</p>
+    <p style="color:#94a3b8;font-size:14px">Você recebeu o plano Pro da Vectora de presente de <strong>${granterName}</strong>! Duração: <strong>${durationLabel}</strong>.</p>
     <a href="${ctaUrl}" style="display:inline-block;background:${BRAND_BLUE};color:#fff;padding:12px 24px;border-radius:12px;text-decoration:none;font-size:14px;font-weight:600;margin:16px 0">Acessar Vectora Pro →</a>
   `);
 }
@@ -129,7 +129,7 @@ export function organizationInviteHtml(
 ): string {
   const roleLabel = role === "admin" ? "administrador" : "membro";
   return shell(`
-    <p style="color:#94a3b8;font-size:14px">Você foi convidado para a organização <strong>${escapeHtml(organizationName)}</strong> no Vectora como ${roleLabel}. O convite expira em 7 dias.</p>
+    <p style="color:#94a3b8;font-size:14px">Você foi convidado para a organização <strong>${escapeHtml(organizationName)}</strong> na Vectora como ${roleLabel}. O convite expira em 7 dias.</p>
     <a href="${acceptUrl}" style="display:inline-block;background:${BRAND_BLUE};color:#fff;padding:12px 24px;border-radius:12px;text-decoration:none;font-size:14px;font-weight:600;margin:16px 0">Aceitar convite →</a>
   `);
 }

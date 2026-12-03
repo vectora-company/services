@@ -1,8 +1,7 @@
 /**
- * updates/ — distribuição de releases do desktop Vectora (dentro do vectora-services).
+ * updates/ — distribuição de releases do app Vectora (dentro do vectora-services).
  *
- * Serve manifestos ``latest*.yml`` para o ``electron-updater`` do desktop
- * Vectora, com rollout faseado e quarantine automática por crash report, e a
+ * Serve manifestos ``latest*.yml`` para o ``electron-updater`` da Vectora, com rollout faseado e quarantine automática por crash report, e a
  * rota pública de primeira instalação (`/download/...`, sem token).
  *
  * `scripts/release.ts` publica os binários assinados no R2 e regenera

@@ -18,7 +18,7 @@ const RELEASE =
   "https://github.com/vectora-company/vectora/releases/download/v0.3.0";
 
 describe("URL da release que recebe os binários", () => {
-  it("o padrão é a GitHub Release da versão no repositório do Vectora", () => {
+  it("o padrão é a GitHub Release da versão no repositório da Vectora", () => {
     expect(defaultReleaseUrl("0.3.0")).toBe(RELEASE);
     expect(parseArgs(["--version=0.3.0"]).releaseUrl).toBe(RELEASE);
   });

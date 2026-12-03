@@ -103,7 +103,7 @@ handler):
 - Durable Object `GATEWAY_SESSION` (classe `GatewaySession`).
 - KV `GATEWAY_METRICS` — estado de OAuth device flow do gateway.
 - R2 `R2` (bucket `vectora-r2`) — manifestos de atualização e índices de
-  download. Os instaladores ficam na GitHub Release do Vectora, não no R2.
+  download. Os instaladores ficam na GitHub Release da Vectora, não no R2.
 - KV `KV` — config de canais/rollout/quarentena do updates.
 - D1 `DB` (`vectora-db`) — users/sessions/tokens/subscriptions/license_checks/
   payment_events/email_verifications/library_entries/library_versions/library_search e

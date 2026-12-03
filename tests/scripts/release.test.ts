@@ -78,7 +78,7 @@ describe("parseArgs", () => {
 describe("contrato do updater com o app desktop", () => {
   // O electron-builder do app publica em
   // /updates/${env.VECTORA_UPDATE_CHANNEL}/${os}/${arch} com channel "latest";
-  // o lado do app é testado no repositório do Vectora. Aqui fica o lado do
+  // o lado do app é testado no repositório da Vectora. Aqui fica o lado do
   // Worker: a rota que serve esse manifesto por canal/os/arch.
   it("serve os nomes de manifesto do updater por canal, os e arch", () => {
     const workerPath = join(

@@ -424,7 +424,7 @@ INSERT OR IGNORE INTO plans (id, months, price_usd_cents, price_brl_cents) VALUE
   ('12m', 12, 9600, 25600),
   ('36m', 36, 25900, 69100);
 
--- Concede role admin + Pro vitalício ao criador do Vectora. Se a conta
+-- Concede role admin + Pro vitalício ao criador da Vectora. Se a conta
 -- ainda não existir no momento do deploy, os comandos abaixo são no-op
 -- silencioso (WHERE não bate linha nenhuma) — reaplique este arquivo
 -- (ver instrução no topo) depois que a conta existir.

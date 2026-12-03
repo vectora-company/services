@@ -6,7 +6,7 @@
  *   pnpm release -- --channel=latest --version=0.2.0 [--dist=<path>] [--release-url=<url>]
  *   pnpm release -- --channel=maintenance --version=0.1.23 [--dist=<path>]
  *
- * Os binários ficam na GitHub Release do Vectora e NÃO são enviados ao R2. O
+ * Os binários ficam na GitHub Release da Vectora e NÃO são enviados ao R2. O
  * `--dist` só é lido para calcular o hash e o tamanho de cada instalador. Cada
  * manifesto `latest.yml` (um por SO e arquitetura) lista a URL absoluta do
  * arquivo na release, e `<channel>/<os>/<arch>/<version>/downloads.json` mapeia

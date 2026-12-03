@@ -1,5 +1,5 @@
 /**
- * admin/ — painel do criador do Vectora: lista de usuários, cupons
+ * admin/ — painel do criador da Vectora: lista de usuários, cupons
  * (desconto/free_lifetime) e presentes de licença. Toda rota exige
  * `role = 'admin'` via requireAdmin — não há UI pública, é whitelist
  * implícita (usuário comum recebe 403, rota não é escondida por segurança
@@ -211,7 +211,7 @@ admin.post("/gifts", async (c) => {
     : `${c.env.APP_URL}/auth/signup?email=${encodeURIComponent(email)}`;
   await enqueueEmail(c.env, {
     to: email,
-    subject: "Você recebeu o Vectora Pro de presente!",
+    subject: "Você recebeu o plano Pro da Vectora de presente!",
     html: giftReceivedHtml(
       granter?.full_name ?? "Vectora",
       durationLabel,
