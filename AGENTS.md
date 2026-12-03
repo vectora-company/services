@@ -77,6 +77,8 @@ uv run ruff check utils          # lint do tooling
 - Alguns testes de Durable Object são pulados no Windows (`TEST_IS_WINDOWS=1`);
   rodam em CI.
 
+As instruções por área estão em [`skills/worker-types-validation/SKILL.md`](skills/worker-types-validation/SKILL.md), [`skills/access-policy-routes/SKILL.md`](skills/access-policy-routes/SKILL.md), [`skills/d1-queues-migrations/SKILL.md`](skills/d1-queues-migrations/SKILL.md) e [`skills/cloudflare-worker-testing/SKILL.md`](skills/cloudflare-worker-testing/SKILL.md). `CLAUDE.md` inclui este arquivo; mantenha as regras específicas aqui.
+
 ## Commits e PRs
 
 - Conventional Commits; o título do PR vira o commit de squash.
