@@ -1,4 +1,4 @@
-"""Choose the Vectora desktop update channel for a package version."""
+"""Choose the Vectora app update channel for a package version."""
 
 from __future__ import annotations
 
