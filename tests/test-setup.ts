@@ -1,3 +1,5 @@
+// @ts-expect-error Vite resolves raw SQL imports.
+import engineResourcesMigration from "../migrations/0010_engine_resources.sql?raw";
 import { env } from "cloudflare:test";
 import { beforeAll } from "vitest";
 // @ts-expect-error — Vite `?raw` import, resolvido em build/test time (esbuild).
@@ -83,5 +85,6 @@ beforeAll(async () => {
   await applyMigration(relayGrantsSql as string);
   await applyMigration(removeRetiredTablesSql as string);
   await applyMigration(libraryMigrationSql as string);
+  await applyMigration(engineResourcesMigration as string);
   await applyMigration(removeCatalogTablesSql as string);
 });
