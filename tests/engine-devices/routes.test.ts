@@ -75,3 +75,16 @@ describe("Engine device registry", () => {
     expect((await request("invalid", "/")).status).toBe(401);
   });
 });
+
+it("mounts device routes without a trailing slash", async () => {
+  const { servicesApp } = await import("../../src/index");
+  const token = await user();
+  const response = await servicesApp.request(
+    "/engine-devices",
+    {
+      headers: { Authorization: `Bearer ${token}` },
+    },
+    env,
+  );
+  expect(response.status).toBe(200);
+});
