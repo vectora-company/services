@@ -1,4 +1,6 @@
 // @ts-expect-error Vite resolves raw SQL imports.
+import engineDevicesMigration from "../migrations/0011_engine_devices.sql?raw";
+// @ts-expect-error Vite resolves raw SQL imports.
 import engineResourcesMigration from "../migrations/0010_engine_resources.sql?raw";
 import { env } from "cloudflare:test";
 import { beforeAll } from "vitest";
@@ -86,5 +88,6 @@ beforeAll(async () => {
   await applyMigration(removeRetiredTablesSql as string);
   await applyMigration(libraryMigrationSql as string);
   await applyMigration(engineResourcesMigration as string);
+  await applyMigration(engineDevicesMigration as string);
   await applyMigration(removeCatalogTablesSql as string);
 });

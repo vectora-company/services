@@ -47,6 +47,7 @@ transferência de propriedade exige que o novo dono tenha Pro.
 | `/license/*`          | free  | portal, rotação, status e histórico do Vectora token                |
 | `/gdpr/*`             | free  | exportação e exclusão dos dados da conta                            |
 | `/organizations/*`    | free  | organização, membros, convites e auditoria, com o dono em Pro       |
+| `/engine-devices/*`   | free  | cadastro e revogação de dispositivos da conta                       |
 | `/engine-resources/*` | free  | recursos versionados da Engine por conta ou organização             |
 | `/library/*`          | free  | MCP, Skills e Memory Buckets: busca, versões, download e publicação |
 
