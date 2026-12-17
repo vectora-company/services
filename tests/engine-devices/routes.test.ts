@@ -88,3 +88,55 @@ it("mounts device routes without a trailing slash", async () => {
   );
   expect(response.status).toBe(200);
 });
+
+it("verifies proof once and rejects revoked devices", async () => {
+  const token = await user();
+  const id = crypto.randomUUID();
+  const pair = (await crypto.subtle.generateKey(
+    { name: "ECDSA", namedCurve: "P-256" },
+    true,
+    ["sign", "verify"],
+  )) as CryptoKeyPair;
+  const jwk = (await crypto.subtle.exportKey(
+    "jwk",
+    pair.publicKey,
+  )) as JsonWebKey;
+  const publicKey = { kty: jwk.kty, crv: jwk.crv, x: jwk.x, y: jwk.y };
+  expect(
+    (await request(token, "/", "POST", { id, publicKey, name: "Device" }))
+      .status,
+  ).toBe(201);
+  const challenge = (await (
+    await request(token, `/${id}/challenge`, "POST")
+  ).json()) as { nonce: string; message: string };
+  const signature = new Uint8Array(
+    await crypto.subtle.sign(
+      { name: "ECDSA", hash: "SHA-256" },
+      pair.privateKey,
+      new TextEncoder().encode(challenge.message),
+    ),
+  );
+  const encoded = btoa(String.fromCharCode(...signature))
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
+  const body = { nonce: challenge.nonce, signature: encoded };
+  const verify = async () =>
+    engineDevices.request(
+      `/${id}/verify`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+          "Content-Length": String(JSON.stringify(body).length),
+        },
+        body: JSON.stringify(body),
+      },
+      env,
+    );
+  expect((await verify()).status).toBe(200);
+  expect((await verify()).status).toBe(409);
+  expect((await request(token, `/${id}`, "DELETE")).status).toBe(200);
+  expect((await request(token, `/${id}/challenge`, "POST")).status).toBe(404);
+});
