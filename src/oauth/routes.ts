@@ -24,7 +24,7 @@ type OAuthConfig = {
   callbackPath: string;
 };
 
-function configFor(provider: string, env: Env): OAuthConfig | null {
+export function configFor(provider: string, env: Env): OAuthConfig | null {
   if (
     provider === "github" &&
     env.GITHUB_OAUTH_CLIENT_ID &&

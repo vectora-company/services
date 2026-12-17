@@ -68,3 +68,10 @@ Os valores ficam no Cloudflare (`wrangler secret put`) e nunca neste repositóri
 - O gateway atual mantém um único socket de conector, correlaciona uma resposta HTTP inteira e guarda requisições offline por 10 minutos, o que não serve a decisões de aprovação humana remota.
 - Direitos de uso por conta existem em `direitos de uso` e já são consultáveis, mas `license` e `billing` ainda decidem pelo plano Pro da assinatura, que gera os direitos de relay derivados.
 - Não há isolamento por organização: o modelo de dados é por conta.
+
+O módulo `engine-oauth` oferece autorização intermediada para GitHub, GitLab
+e Google configurados. O callback registrado em cada provedor é
+`/engine-oauth/<provider>/callback` no domínio público do Worker. A entrega
+exige conta Pro, dispositivo ativo e verificador de uso único. O segredo OAuth
+permanece no Worker. A renovação utiliza o endpoint do provedor configurado.
+A rotação do segredo de criptografia do Worker invalida transações pendentes.
