@@ -1,3 +1,4 @@
+import { engineOAuth } from "./engine-oauth/routes";
 import { engineDevices } from "./engine-devices/routes";
 import { engineResources } from "./engine-resources/routes";
 /**
@@ -87,6 +88,7 @@ servicesApp.route("/waitlist", waitlist);
 servicesApp.route("/library", library);
 servicesApp.route("/engine-resources", engineResources);
 servicesApp.route("/engine-devices", engineDevices);
+servicesApp.route("/engine-oauth", engineOAuth);
 // updates/worker.ts mesclado na raiz, sem prefixo: /download/*, /updates/*,
 // /telemetry/update-result somam às rotas acima.
 servicesApp.route("/", updatesApp);

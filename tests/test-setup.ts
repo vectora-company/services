@@ -1,4 +1,6 @@
 // @ts-expect-error Vite resolves raw SQL imports.
+import engineOAuthMigration from "../migrations/0013_engine_oauth.sql?raw";
+// @ts-expect-error Vite resolves raw SQL imports.
 import deviceChallengesMigration from "../migrations/0012_engine_device_challenges.sql?raw";
 // @ts-expect-error Vite resolves raw SQL imports.
 import engineDevicesMigration from "../migrations/0011_engine_devices.sql?raw";
@@ -92,5 +94,6 @@ beforeAll(async () => {
   await applyMigration(engineResourcesMigration as string);
   await applyMigration(engineDevicesMigration as string);
   await applyMigration(deviceChallengesMigration as string);
+  await applyMigration(engineOAuthMigration as string);
   await applyMigration(removeCatalogTablesSql as string);
 });

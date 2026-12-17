@@ -37,19 +37,21 @@ Organizações: só o dono precisa de Pro. Os membros usam a organização com l
 enquanto o dono tiver Pro (`403 owner_pro_required` sem ele), e a
 transferência de propriedade exige que o novo dono tenha Pro.
 
-| Rota                  | Nível | O que é                                                             |
-| --------------------- | ----- | ------------------------------------------------------------------- |
-| `/auth/logout`        | free  | encerra a sessão                                                    |
-| `/auth/me`            | free  | dados da conta logada                                               |
-| `/oauth/device`       | free  | login do app pelo navegador (device flow com o Vectora token)       |
-| `/profile/*`          | free  | nome, país e idioma                                                 |
-| `/billing/*`          | free  | assinatura, checkout e portal                                       |
-| `/license/*`          | free  | portal, rotação, status e histórico do Vectora token                |
-| `/gdpr/*`             | free  | exportação e exclusão dos dados da conta                            |
-| `/organizations/*`    | free  | organização, membros, convites e auditoria, com o dono em Pro       |
-| `/engine-devices/*`   | free  | cadastro e revogação de dispositivos da conta                       |
-| `/engine-resources/*` | free  | recursos versionados da Engine por conta ou organização             |
-| `/library/*`          | free  | MCP, Skills e Memory Buckets: busca, versões, download e publicação |
+| Rota                               | Nível  | O que é                                                                |
+| ---------------------------------- | ------ | ---------------------------------------------------------------------- |
+| `/auth/logout`                     | free   | encerra a sessão                                                       |
+| `/auth/me`                         | free   | dados da conta logada                                                  |
+| `/oauth/device`                    | free   | login do app pelo navegador (device flow com o Vectora token)          |
+| `/profile/*`                       | free   | nome, país e idioma                                                    |
+| `/billing/*`                       | free   | assinatura, checkout e portal                                          |
+| `/license/*`                       | free   | portal, rotação, status e histórico do Vectora token                   |
+| `/gdpr/*`                          | free   | exportação e exclusão dos dados da conta                               |
+| `/organizations/*`                 | free   | organização, membros, convites e auditoria, com o dono em Pro          |
+| `/engine-oauth/*`                  | free   | acesso autenticado ao broker, com assinatura Pro verificada no handler |
+| `/engine-oauth/:provider/callback` | public | callback com state de uso único                                        |
+| `/engine-devices/*`                | free   | cadastro e revogação de dispositivos da conta                          |
+| `/engine-resources/*`              | free   | recursos versionados da Engine por conta ou organização                |
+| `/library/*`                       | free   | MCP, Skills e Memory Buckets: busca, versões, download e publicação    |
 
 ## Admin: login e papel de administrador
 
