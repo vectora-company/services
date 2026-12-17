@@ -1,3 +1,4 @@
+import { engineDevices } from "./engine-devices/routes";
 import { engineResources } from "./engine-resources/routes";
 /**
  * vectora-services — Worker único que serve `gateway/`, `updates/` e o
@@ -85,6 +86,7 @@ servicesApp.route("/gdpr", gdpr);
 servicesApp.route("/waitlist", waitlist);
 servicesApp.route("/library", library);
 servicesApp.route("/engine-resources", engineResources);
+servicesApp.route("/engine-devices", engineDevices);
 // updates/worker.ts mesclado na raiz, sem prefixo: /download/*, /updates/*,
 // /telemetry/update-result somam às rotas acima.
 servicesApp.route("/", updatesApp);

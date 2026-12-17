@@ -46,6 +46,7 @@ Onde a tabela diz **não medido**, ninguém mediu ainda: custo e retenção entr
 | `contracts`     | contratos versionados de identidade, direitos de uso, dispositivos, sessões e eventos                                                                                                                            | não expõe rota                                                                                             |
 | `lib`           | e-mail, filas, Turnstile e versionamento                                                                                                                                                                         | —                                                                                                          |
 
+| `engine-devices` | cadastro e revogação de chaves públicas de dispositivos | sessão autenticada e escopo de conta |
 | `engine-resources` | revisões de recursos opacos da Engine em D1 e R2 | sessão autenticada e autorização por conta ou organização |
 
 ## Segredos

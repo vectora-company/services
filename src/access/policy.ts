@@ -46,6 +46,7 @@ export const ACCESS_POLICY: readonly AccessRule[] = [
 
   // free (login)
   { path: "/engine-resources/*", access: "free" },
+  { path: "/engine-devices/*", access: "free" },
   { path: "/auth/logout", access: "free" },
   { path: "/auth/me", access: "free" },
   // Login do app pelo navegador: entrega o Vectora token da conta ao app.
