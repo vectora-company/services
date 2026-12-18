@@ -25,7 +25,7 @@ padrão a corrigir.
 
 ## Rotas
 
-O nível de cada rota (público, Free, admin ou Pro) está em [docs/acesso.md](docs/acesso.md) e em `src/access/policy.ts`. Free exige login; só login, updates, webhook assinado, callback de OAuth e saúde são públicos. Uma rota nova só sobe depois de declarar o nível.
+O nível de cada rota (público, Free, admin ou Pro) está em [docs/acesso.md](docs/acesso.md) e em `src/access/policy.ts`. Free exige login; o broker de integrações OAuth é público e valida cada transação pelo verificador. Uma rota nova só sobe depois de declarar o nível.
 
 **gateway** (`gateway.vectora.chat`):
 
@@ -70,7 +70,7 @@ handler):
   (email+senha → token, usado pelo backend Python), `portal` (mesma lógica
   de `/billing/portal`, mas autenticado pelo token em vez de sessão — é a
   rota que o backend Python chama).
-- `/oauth/*` — `POST /oauth/device` é **Free** (login do app pelo navegador, que entrega o Vectora token ao app); o OAuth central das integrações (GitHub, GitLab, Google) é **Pro**, exceto o `callback` do provedor (público, validado pelo state).
+- `/oauth/*` — `POST /oauth/device` é **Free** (login do app pelo navegador, que entrega o Vectora token ao app); o OAuth central das integrações (GitHub, GitLab, Google) é público, sem conta ou assinatura Vectora. A entrega exige o verificador de uso único.
 - `/gdpr/*` — **Free.** Soft-delete + Cron Trigger diário que só enfileira 1 job
   `gdpr_delete_user` por usuário expirado (hard-delete de verdade acontece
   no consumer, `hardDeleteOneUser`).

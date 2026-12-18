@@ -13,7 +13,7 @@ async function setup() {
     .bind(account, account + "@example.com", "test", "Pessoa", "user")
     .run();
   await env.DB.prepare(
-    "INSERT INTO subscriptions (id,user_id,tier,status,currency) VALUES (?,?,'pro','active','BRL')",
+    "INSERT INTO subscriptions (id,user_id,tier,status,currency) VALUES (?,?,'free','active','BRL')",
   )
     .bind(crypto.randomUUID(), account)
     .run();
