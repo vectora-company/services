@@ -284,3 +284,64 @@ describe("OAuth gratuito de integrações", () => {
     });
   });
 });
+
+describe("Google token renewal", () => {
+  const bindings = {
+    ...env,
+    AUTH_LOGIN_LIMITER: { limit: async () => ({ success: true }) },
+    GOOGLE_OAUTH_CLIENT_ID: "client",
+    GOOGLE_OAUTH_CLIENT_SECRET: "secret",
+  } as unknown as typeof env;
+
+  it("renews a token without a Vectora session", async () => {
+    const fetchMock = vi.fn(async (_url: string, init: RequestInit) => {
+      expect(_url).toBe("https://oauth2.googleapis.com/token");
+      expect((init.body as URLSearchParams).get("refresh_token")).toBe(
+        "refresh",
+      );
+      return Response.json({ access_token: "renewed", expires_in: 3600 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const response = await oauth.request(
+      "/integrations/google/refresh",
+      {
+        method: "POST",
+        body: JSON.stringify({ refreshToken: "refresh" }),
+      },
+      bindings,
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      accessToken: "renewed",
+      expiresIn: 3600,
+    });
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+  });
+
+  it("rejects missing or revoked refresh tokens", async () => {
+    const invalid = await oauth.request(
+      "/integrations/google/refresh",
+      {
+        method: "POST",
+        body: "{}",
+      },
+      bindings,
+    );
+    expect(invalid.status).toBe(400);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json({ error: "invalid_grant" }, { status: 400 }),
+      ),
+    );
+    const revoked = await oauth.request(
+      "/integrations/google/refresh",
+      {
+        method: "POST",
+        body: JSON.stringify({ refreshToken: "revoked" }),
+      },
+      bindings,
+    );
+    expect(revoked.status).toBe(401);
+  });
+});
