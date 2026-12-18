@@ -206,6 +206,52 @@ oauth.post("/integrations/:provider/start", async (c) => {
   });
 });
 
+// O refresh token pertence ao usuário e só é enviado ao endpoint fixo do Google.
+oauth.post("/integrations/google/refresh", async (c) => {
+  const limiter = await c.env.AUTH_LOGIN_LIMITER.limit({
+    key: "oauth:" + (c.req.header("cf-connecting-ip") ?? "unknown"),
+  });
+  if (!limiter.success) return c.json({ error: "rate_limited" }, 429);
+  const config = configFor("google", c.env);
+  if (!config) return c.json({ error: "provider_not_configured" }, 503);
+  const input = z
+    .object({ refreshToken: z.string().min(1).max(4096) })
+    .strict()
+    .safeParse(await c.req.json().catch(() => null));
+  if (!input.success) return c.json({ error: "invalid_request" }, 400);
+  try {
+    const response = await fetch(config.tokenUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        client_id: config.clientId,
+        client_secret: config.clientSecret,
+        grant_type: "refresh_token",
+        refresh_token: input.data.refreshToken,
+      }),
+      redirect: "error",
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (!response.ok) return c.json({ error: "refresh_failed" }, 401);
+    const data = (await response.json()) as Record<string, unknown>;
+    if (typeof data.access_token !== "string" || !data.access_token)
+      return c.json({ error: "refresh_failed" }, 502);
+    return c.json(
+      {
+        accessToken: data.access_token,
+        expiresIn: typeof data.expires_in === "number" ? data.expires_in : null,
+        ...(typeof data.refresh_token === "string"
+          ? { refreshToken: data.refresh_token }
+          : {}),
+      },
+      200,
+      { "Cache-Control": "no-store" },
+    );
+  } catch {
+    return c.json({ error: "refresh_unavailable" }, 503);
+  }
+});
+
 oauth.get("/integrations/:provider/callback", async (c) => {
   const provider = c.req.param("provider");
   const state = c.req.query("state") ?? "";
@@ -293,6 +339,9 @@ oauth.get("/integrations/:provider/callback", async (c) => {
       provider,
       claimHash: pending.claimHash,
       accessToken,
+      ...(typeof payload.expires_in === "number"
+        ? { expiresIn: payload.expires_in }
+        : {}),
       refreshToken: payload.refresh_token ?? null,
     }),
   );
