@@ -51,6 +51,11 @@ export const ACCESS_POLICY: readonly AccessRule[] = [
     method: "POST",
     access: "public",
   },
+  {
+    path: "/oauth/integrations/google/refresh",
+    method: "POST",
+    access: "public",
+  },
   { path: "/oauth/integrations/:provider/callback", access: "public" },
   { path: "/waitlist", access: "public" },
   { path: "/remote-relay/sessions/check", access: "public" },
