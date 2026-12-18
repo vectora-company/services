@@ -17,7 +17,7 @@ Uso (PowerShell / cmd, a partir da raiz do repositório):
                           grande, seguido de revisão manual de cada breaking change
     scons clean         → remove outputs de build e cobertura
 
-Pré-requisitos: uv, pnpm e wrangler (instalado pelo pnpm ou no PATH).
+Pré-requisitos: uv, pnpm e dependências do projeto (pnpm install --frozen-lockfile).
 `scons prod` exige `wrangler` autenticado na Cloudflare. O deploy automático das branches
 `master` e `main` roda por `.github/workflows/services.yml`; este alvo é o equivalente
 local, para quando o deploy precisa sair da máquina.
@@ -58,17 +58,11 @@ def _find_pnpm() -> str:
     return shutil.which("pnpm") or "pnpm"
 
 
-def _find_bin(name: str) -> str:
-    if sys.platform == "win32":
-        for candidate in (f"{name}.cmd", f"{name}.exe", name):
-            found = shutil.which(candidate)
-            if found:
-                return found
-    return shutil.which(name) or name
-
-
 PNPM = _find_pnpm()
-WRANGLER = _find_bin("wrangler")
+# Usa a versão fixada no lockfile, independentemente do Wrangler global no PATH.
+WRANGLER = os.path.join(
+    ROOT, "node_modules", ".bin", "wrangler.cmd" if sys.platform == "win32" else "wrangler"
+)
 
 
 def _run(
@@ -292,6 +286,12 @@ def _check_wrangler_auth() -> None:
     # `text=True` sozinho decodifica no code page do Windows (cp1252) — estoura
     # UnicodeDecodeError na thread de leitura do subprocess. Só olhamos o
     # returncode aqui, então errors="replace" basta.
+    if not os.path.isfile(WRANGLER):
+        print(
+            "\n[scons prod] Wrangler local ausente. "
+            "Execute `pnpm install --frozen-lockfile` na raiz do projeto."
+        )
+        raise SystemExit(1)
     result = subprocess.run(
         [WRANGLER, "whoami"],
         cwd=SERVICES,
@@ -309,10 +309,10 @@ def _check_wrangler_auth() -> None:
             "    1) Regenere o CLOUDFLARE_API_TOKEN em\n"
             "       dash.cloudflare.com > My Profile > API Tokens (template\n"
             "       'Edit Cloudflare Workers' + adicione D1:Edit) e reexporte.\n"
-            "    2) Ou rode `wrangler login` (OAuth) e REMOVA\n"
+            "    2) Ou rode `pnpm exec wrangler login` (OAuth) e REMOVA\n"
             "       CLOUDFLARE_API_TOKEN do ambiente (o env var tem prioridade\n"
             "       e sombreia o login).\n"
-            "  Confirme com `wrangler whoami` antes de repetir `scons prod`.\n"
+            "  Confirme com `pnpm exec wrangler whoami` antes de repetir `scons prod`.\n"
         )
         raise SystemExit(1)
 
