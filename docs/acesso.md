@@ -20,13 +20,10 @@ assinado, o callback de OAuth e a saúde dispensam sessão.
 
 ## Pro: capacidades hospedadas
 
-| Rota                                          | Nível | O que é                                            |
-| --------------------------------------------- | ----- | -------------------------------------------------- |
-| `/remote-relay/*`                             | pro   | relay remoto: direito de uso, sessões e auditoria  |
-| `POST /organizations`                         | pro   | criar uma organização (quem cria vira o dono)      |
-| `/oauth/integrations/providers`               | pro   | provedores de integração disponíveis               |
-| `/oauth/integrations/:provider/start`         | pro   | início do OAuth central de GitHub, GitLab e Google |
-| `/oauth/integrations/:provider/result/:state` | pro   | entrega do resultado do OAuth ao app               |
+| Rota                  | Nível | O que é                                           |
+| --------------------- | ----- | ------------------------------------------------- |
+| `/remote-relay/*`     | pro   | relay remoto: direito de uso, sessões e auditoria |
+| `POST /organizations` | pro   | criar uma organização (quem cria vira o dono)     |
 
 O gateway (`gateway.vectora.chat`) também é Pro: `POST /register`, a sessão
 WebSocket e a revogação conferem a assinatura da conta dona do token.
@@ -37,21 +34,21 @@ Organizações: só o dono precisa de Pro. Os membros usam a organização com l
 enquanto o dono tiver Pro (`403 owner_pro_required` sem ele), e a
 transferência de propriedade exige que o novo dono tenha Pro.
 
-| Rota                               | Nível  | O que é                                                                |
-| ---------------------------------- | ------ | ---------------------------------------------------------------------- |
-| `/auth/logout`                     | free   | encerra a sessão                                                       |
-| `/auth/me`                         | free   | dados da conta logada                                                  |
-| `/oauth/device`                    | free   | login do app pelo navegador (device flow com o Vectora token)          |
-| `/profile/*`                       | free   | nome, país e idioma                                                    |
-| `/billing/*`                       | free   | assinatura, checkout e portal                                          |
-| `/license/*`                       | free   | portal, rotação, status e histórico do Vectora token                   |
-| `/gdpr/*`                          | free   | exportação e exclusão dos dados da conta                               |
-| `/organizations/*`                 | free   | organização, membros, convites e auditoria, com o dono em Pro          |
-| `/engine-oauth/*`                  | free   | acesso autenticado ao broker, com assinatura Pro verificada no handler |
-| `/engine-oauth/:provider/callback` | public | callback com state de uso único                                        |
-| `/engine-devices/*`                | free   | cadastro e revogação de dispositivos da conta                          |
-| `/engine-resources/*`              | free   | recursos versionados da Engine por conta ou organização                |
-| `/library/*`                       | free   | MCP, Skills e Memory Buckets: busca, versões, download e publicação    |
+| Rota                               | Nível  | O que é                                                             |
+| ---------------------------------- | ------ | ------------------------------------------------------------------- |
+| `/auth/logout`                     | free   | encerra a sessão                                                    |
+| `/auth/me`                         | free   | dados da conta logada                                               |
+| `/oauth/device`                    | free   | login do app pelo navegador (device flow com o Vectora token)       |
+| `/profile/*`                       | free   | nome, país e idioma                                                 |
+| `/billing/*`                       | free   | assinatura, checkout e portal                                       |
+| `/license/*`                       | free   | portal, rotação, status e histórico do Vectora token                |
+| `/gdpr/*`                          | free   | exportação e exclusão dos dados da conta                            |
+| `/organizations/*`                 | free   | organização, membros, convites e auditoria, com o dono em Pro       |
+| `/engine-oauth/*`                  | free   | acesso autenticado ao dispositivo da Engine                         |
+| `/engine-oauth/:provider/callback` | public | callback com state de uso único                                     |
+| `/engine-devices/*`                | free   | cadastro e revogação de dispositivos da conta                       |
+| `/engine-resources/*`              | free   | recursos versionados da Engine por conta ou organização             |
+| `/library/*`                       | free   | MCP, Skills e Memory Buckets: busca, versões, download e publicação |
 
 ## Admin: login e papel de administrador
 
@@ -64,23 +61,26 @@ transferência de propriedade exige que o novo dono tenha Pro.
 
 ## Público: sem sessão
 
-| Rota                                     | Nível  | Como se autentica                        |
-| ---------------------------------------- | ------ | ---------------------------------------- |
-| `/health`                                | public | não precisa                              |
-| `/auth/signup`                           | public | cadastro, com Turnstile                  |
-| `/auth/verify`                           | public | código de verificação de e-mail          |
-| `/auth/login`                            | public | e-mail e senha                           |
-| `/auth/magic-link`                       | public | link enviado por e-mail                  |
-| `/license/validate`                      | public | Vectora token no corpo                   |
-| `/license/agent-login`                   | public | e-mail e senha, devolve o Vectora token  |
-| `/billing/webhooks`                      | public | assinatura do Stripe e do Asaas          |
-| `/updates/*`                             | public | servidor de updates                      |
-| `/download/*`                            | public | download da primeira instalação          |
-| `/version/*`                             | public | versão estável do canal                  |
-| `/telemetry/update-result`               | public | resultado de update, só enfileira        |
-| `/oauth/integrations/:provider/callback` | public | retorno do provedor, validado pelo state |
-| `/waitlist`                              | public | lista de espera, com Turnstile           |
-| `/remote-relay/sessions/check`           | public | token da sessão de relay é a credencial  |
+| Rota                                               | Nível  | Como se autentica                                    |
+| -------------------------------------------------- | ------ | ---------------------------------------------------- |
+| `/health`                                          | public | não precisa                                          |
+| `/auth/signup`                                     | public | cadastro, com Turnstile                              |
+| `/auth/verify`                                     | public | código de verificação de e-mail                      |
+| `/auth/login`                                      | public | e-mail e senha                                       |
+| `/auth/magic-link`                                 | public | link enviado por e-mail                              |
+| `/license/validate`                                | public | Vectora token no corpo                               |
+| `/license/agent-login`                             | public | e-mail e senha, devolve o Vectora token              |
+| `/billing/webhooks`                                | public | assinatura do Stripe e do Asaas                      |
+| `/updates/*`                                       | public | servidor de updates                                  |
+| `/download/*`                                      | public | download da primeira instalação                      |
+| `/version/*`                                       | public | versão estável do canal                              |
+| `/telemetry/update-result`                         | public | resultado de update, só enfileira                    |
+| `/oauth/integrations/providers`                    | public | provedores configurados                              |
+| `POST /oauth/integrations/:provider/start`         | public | inicia autorização com PKCE e verificador de entrega |
+| `POST /oauth/integrations/:provider/result/:state` | public | entrega única mediante verificador                   |
+| `/oauth/integrations/:provider/callback`           | public | retorno do provedor, validado pelo state             |
+| `/waitlist`                                        | public | lista de espera, com Turnstile                       |
+| `/remote-relay/sessions/check`                     | public | token da sessão de relay é a credencial              |
 
 ## Como adicionar uma rota
 

@@ -23,7 +23,9 @@ describe("access policy", () => {
     expect(resolveAccess("/library/mcp")).toBe("free");
     expect(resolveAccess("/library/admin/verify")).toBe("admin");
     expect(resolveAccess("/oauth/integrations/github/callback")).toBe("public");
-    expect(resolveAccess("/oauth/integrations/github/start")).toBe("pro");
+    expect(resolveAccess("/oauth/integrations/github/start", "POST")).toBe(
+      "public",
+    );
     expect(resolveAccess("/organizations", "POST")).toBe("pro");
     expect(resolveAccess("/organizations", "GET")).toBe("free");
     expect(resolveAccess("/organizations/o1/members", "GET")).toBe("free");

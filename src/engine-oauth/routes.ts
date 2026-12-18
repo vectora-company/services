@@ -1,7 +1,6 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import { requireUserId } from "../auth/routes";
-import { hasProSubscription } from "../billing/access";
 import { configFor } from "../oauth/routes";
 import type { Env } from "../gateway/types";
 
@@ -122,8 +121,6 @@ async function active(env: Env, account: string, device: string) {
 engineOAuth.post("/:provider/start", async (c) => {
   const account = await requireUserId(c);
   if (!account) return c.json({ error: "unauthorized" }, 401);
-  if (!(await hasProSubscription(c.env.DB, account)))
-    return c.json({ error: "pro_required" }, 403);
   const provider = providerSchema.safeParse(c.req.param("provider"));
   if (!provider.success) return c.json({ error: "invalid_provider" }, 400);
   const config = configFor(provider.data, c.env);
@@ -196,10 +193,7 @@ engineOAuth.get("/:provider/callback", async (c) => {
     .bind(state, provider.data, Date.now())
     .first<{ encrypted: string; account_id: string; device_id: string }>();
   if (!row?.encrypted) return c.text("Expired or consumed state", 400);
-  if (
-    !(await active(c.env, row.account_id, row.device_id)) ||
-    !(await hasProSubscription(c.env.DB, row.account_id))
-  )
+  if (!(await active(c.env, row.account_id, row.device_id)))
     return c.text("Authorization unavailable", 403);
   const claim = await c.env.DB.prepare(
     "UPDATE engine_oauth_transactions SET status='exchanging' WHERE state=? AND status='pending' AND expires_ms>?",
@@ -269,8 +263,6 @@ engineOAuth.get("/:provider/callback", async (c) => {
 engineOAuth.post("/:provider/result/:state", async (c) => {
   const account = await requireUserId(c);
   if (!account) return c.json({ error: "unauthorized" }, 401);
-  if (!(await hasProSubscription(c.env.DB, account)))
-    return c.json({ error: "pro_required" }, 403);
   const provider = providerSchema.safeParse(c.req.param("provider"));
   const state = c.req.param("state");
   if (!provider.success || !statePattern.test(state))
@@ -318,8 +310,6 @@ const refreshSchema = z
 engineOAuth.post("/:provider/refresh", async (c) => {
   const account = await requireUserId(c);
   if (!account) return c.json({ error: "unauthorized" }, 401);
-  if (!(await hasProSubscription(c.env.DB, account)))
-    return c.json({ error: "pro_required" }, 403);
   const provider = providerSchema.safeParse(c.req.param("provider"));
   if (!provider.success) return c.json({ error: "invalid_provider" }, 400);
   const config = configFor(provider.data, c.env);

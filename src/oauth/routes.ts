@@ -8,8 +8,7 @@
 import { Hono } from "hono";
 import type { Env } from "../gateway/types";
 import { requireUserId } from "../auth/routes";
-import { timingSafeEqual } from "../gateway/auth";
-import { hasProSubscription, userIdForVectoraToken } from "../billing/access";
+import { z } from "zod";
 
 const OAUTH_TTL_SECONDS = 300;
 const OAUTH_STATE_PATTERN = /^[A-Za-z0-9_-]{32,128}$/;
@@ -106,84 +105,85 @@ async function storeOAuthState(
   );
 }
 
-async function deleteOAuthState(env: Env, state: string): Promise<void> {
-  const id = env.OAUTH_RESULT.idFromName(state);
-  await env.OAUTH_RESULT.get(id).fetch(
-    `https://oauth-result/?key=${encodeURIComponent(stateKey("pending", state))}`,
-    { method: "DELETE" },
+const claimSchema = z
+  .object({
+    verifier: z.string().regex(/^[A-Za-z0-9_-]{43,128}$/),
+  })
+  .strict();
+const startSchema = z
+  .object({
+    claimHash: z.string().regex(/^[a-f0-9]{64}$/),
+  })
+  .strict();
+
+function randomValue(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) =>
+    b.toString(16).padStart(2, "0"),
+  ).join("");
+}
+
+async function sha256(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(value),
   );
+  return Array.from(new Uint8Array(digest), (b) =>
+    b.toString(16).padStart(2, "0"),
+  ).join("");
 }
 
-async function finishOAuthWithError(
-  env: Env,
-  state: string,
-  provider: string,
-  returnTo: string,
-  error: string,
-): Promise<Response> {
-  await storeOAuthResult(env, state, JSON.stringify({ provider, error }));
-  await deleteOAuthState(env, state);
-  return Response.redirect(withState(returnTo, state), 302);
-}
-
-function allowedReturnTo(value: string): boolean {
-  try {
-    const url = new URL(value);
-    return (
-      url.protocol === "https:" &&
-      (url.hostname === "vectora.chat" ||
-        url.hostname.endsWith(".vectora.chat"))
-    );
-  } catch {
-    return false;
-  }
-}
-
-function withState(returnTo: string, state: string): string {
-  const url = new URL(returnTo);
-  url.searchParams.set("state", state);
-  return url.toString();
+function completionPage(success: boolean): Response {
+  return new Response(
+    `<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>Vectora</title><body><h1>${success ? "Conexão concluída" : "Conexão não concluída"}</h1><p>Volte ao Vectora para continuar.</p></body></html>`,
+    {
+      status: 200,
+      headers: {
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": "no-store",
+        "Referrer-Policy": "no-referrer",
+      },
+    },
+  );
 }
 
 export const oauth = new Hono<{ Bindings: Env }>();
 
-oauth.get("/integrations/providers", async (c) => {
-  const token = c.req.header("X-Vectora-Token")?.trim();
-  if (!token) return c.json({ error: "unauthorized" }, 401);
-  const userId = await userIdForVectoraToken(c.env, token);
-  if (!userId) return c.json({ error: "unauthorized" }, 401);
-  if (!(await hasProSubscription(c.env.DB, userId))) {
-    return c.json({ error: "pro_required" }, 403);
-  }
+oauth.get("/integrations/providers", (c) => {
   const providers = (["github", "gitlab", "google"] as const).filter(
     (provider) => configFor(provider, c.env) !== null,
   );
   return c.json({ providers });
 });
 
-oauth.get("/integrations/:provider/start", async (c) => {
-  const token = c.req.header("X-Vectora-Token")?.trim();
-  if (!token) return c.json({ error: "unauthorized" }, 401);
-  const accountId = await userIdForVectoraToken(c.env, token);
-  if (!accountId) return c.json({ error: "unauthorized" }, 401);
-  if (!(await hasProSubscription(c.env.DB, accountId))) {
-    return c.json({ error: "pro_required" }, 403);
-  }
-
+oauth.post("/integrations/:provider/start", async (c) => {
+  const limiter = await c.env.AUTH_LOGIN_LIMITER.limit({
+    key: "oauth:" + (c.req.header("cf-connecting-ip") ?? "unknown"),
+  });
+  if (!limiter.success) return c.json({ error: "rate_limited" }, 429);
   const provider = c.req.param("provider");
-  const state = c.req.query("state") ?? "";
-  const returnTo = c.req.query("return_to") ?? "";
   const config = configFor(provider, c.env);
   if (!config) return c.json({ error: "provider_not_configured" }, 503);
-  if (!OAUTH_STATE_PATTERN.test(state))
-    return c.json({ error: "invalid_state" }, 400);
-  if (!allowedReturnTo(returnTo))
-    return c.json({ error: "invalid_return_to" }, 400);
-
+  const input = startSchema.safeParse(await c.req.json().catch(() => null));
+  if (!input.success) return c.json({ error: "invalid_request" }, 400);
+  const state = randomValue();
+  const verifier = randomValue();
+  const challengeBytes = new Uint8Array(
+    await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)),
+  );
+  const challenge = btoa(
+    Array.from(challengeBytes, (b) => String.fromCharCode(b)).join(""),
+  )
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
   await storeOAuthState(
     c.env,
     state,
-    JSON.stringify({ provider, returnTo, accountId }),
+    JSON.stringify({
+      provider,
+      claimHash: input.data.claimHash,
+      verifier,
+    }),
   );
   const callback = new URL(
     config.callbackPath,
@@ -195,58 +195,47 @@ oauth.get("/integrations/:provider/start", async (c) => {
   authorize.searchParams.set("response_type", "code");
   authorize.searchParams.set("scope", config.scopes);
   authorize.searchParams.set("state", state);
-  if (provider === "google")
+  authorize.searchParams.set("code_challenge", challenge);
+  authorize.searchParams.set("code_challenge_method", "S256");
+  if (provider === "google") {
     authorize.searchParams.set("access_type", "offline");
-  return c.redirect(authorize.toString());
+    authorize.searchParams.set("prompt", "consent");
+  }
+  return c.json({ state, authorizationUrl: authorize.toString() }, 200, {
+    "Cache-Control": "no-store",
+  });
 });
 
 oauth.get("/integrations/:provider/callback", async (c) => {
   const provider = c.req.param("provider");
   const state = c.req.query("state") ?? "";
   const code = c.req.query("code") ?? "";
+  if (!/^[a-f0-9]{64}$/.test(state)) return c.text("Invalid state", 400);
   const config = configFor(provider, c.env);
-  const pending = state
-    ? await c.env.OAUTH_RESULT.get(c.env.OAUTH_RESULT.idFromName(state))
-        .fetch(
-          `https://oauth-result/?key=${encodeURIComponent(stateKey("pending", state))}&provider=${encodeURIComponent(provider)}&action=claim`,
-          { method: "POST", body: "{}" },
-        )
-        .then(async (response) =>
-          response.status === 202
-            ? null
-            : ((await response.json()) as {
-                provider: string;
-                returnTo: string;
-                accountId: string;
-              }),
-        )
-    : null;
-  if (!config || !pending || pending.provider !== provider) {
+  if (!config) return c.text("Provider unavailable", 503);
+  const pendingResponse = await c.env.OAUTH_RESULT.get(
+    c.env.OAUTH_RESULT.idFromName(state),
+  ).fetch(
+    `https://oauth-result/?key=${encodeURIComponent(stateKey("pending", state))}&provider=${encodeURIComponent(provider)}&action=claim`,
+    { method: "POST", body: "{}" },
+  );
+  if (pendingResponse.status !== 200)
     return c.text("OAuth state expired or invalid", 400);
-  }
-  if (
-    !pending.accountId ||
-    !(await hasProSubscription(c.env.DB, pending.accountId))
-  ) {
-    return finishOAuthWithError(
+  const pending = (await pendingResponse.json()) as {
+    provider: string;
+    claimHash: string;
+    verifier: string;
+  };
+  if (pending.provider !== provider) return c.text("Invalid provider", 400);
+  const fail = async (error: string) => {
+    await storeOAuthResult(
       c.env,
       state,
-      provider,
-      pending.returnTo,
-      "pro_required",
+      JSON.stringify({ provider, claimHash: pending.claimHash, error }),
     );
-  }
-  if (!code) {
-    const reason = c.req.query("error") ?? "authorization_denied";
-    return finishOAuthWithError(
-      c.env,
-      state,
-      provider,
-      pending.returnTo,
-      reason,
-    );
-  }
-
+    return completionPage(false);
+  };
+  if (!code) return fail("authorization_denied");
   const body = new URLSearchParams({
     client_id: config.clientId,
     client_secret: config.clientSecret,
@@ -256,6 +245,7 @@ oauth.get("/integrations/:provider/callback", async (c) => {
       c.env.OAUTH_PUBLIC_URL ?? c.env.APP_URL,
     ).toString(),
     grant_type: "authorization_code",
+    code_verifier: pending.verifier,
   });
   let response: Response;
   let payload: Record<string, unknown>;
@@ -267,19 +257,15 @@ oauth.get("/integrations/:provider/callback", async (c) => {
         "Content-Type": "application/x-www-form-urlencoded",
       },
       body,
+      redirect: "error",
+      signal: AbortSignal.timeout(20_000),
     });
     if (!response.ok) {
       console.error("oauth_exchange_failed", {
         provider,
         status: response.status,
       });
-      return finishOAuthWithError(
-        c.env,
-        state,
-        provider,
-        pending.returnTo,
-        "token_exchange_failed",
-      );
+      return fail("token_exchange_failed");
     }
     payload = (await response.json()) as Record<string, unknown>;
   } catch (error) {
@@ -287,13 +273,7 @@ oauth.get("/integrations/:provider/callback", async (c) => {
       provider,
       error: error instanceof Error ? error.message : String(error),
     });
-    return finishOAuthWithError(
-      c.env,
-      state,
-      provider,
-      pending.returnTo,
-      "token_exchange_failed",
-    );
+    return fail("token_exchange_failed");
   }
   const accessToken =
     typeof payload.access_token === "string"
@@ -304,48 +284,39 @@ oauth.get("/integrations/:provider/callback", async (c) => {
         : "";
   if (!accessToken) {
     console.error("oauth_exchange_missing_token", { provider });
-    return finishOAuthWithError(
-      c.env,
-      state,
-      provider,
-      pending.returnTo,
-      "token_missing",
-    );
+    return fail("token_missing");
   }
   await storeOAuthResult(
     c.env,
     state,
     JSON.stringify({
       provider,
+      claimHash: pending.claimHash,
       accessToken,
       refreshToken: payload.refresh_token ?? null,
     }),
   );
-  await deleteOAuthState(c.env, state);
-  return Response.redirect(withState(pending.returnTo, state), 302);
+  return completionPage(true);
 });
 
-oauth.get("/integrations/:provider/result/:state", async (c) => {
-  const authorization = c.req.header("Authorization") ?? "";
-  const [scheme, token] = authorization.split(/\s+/, 2);
-  if (
-    scheme !== "Bearer" ||
-    !timingSafeEqual(token ?? "", c.env.VECTORA_OAUTH_SECRET)
-  ) {
-    return c.json({ error: "unauthorized" }, 401);
-  }
+oauth.post("/integrations/:provider/result/:state", async (c) => {
   const provider = c.req.param("provider");
   const state = c.req.param("state");
-  const id = c.env.OAUTH_RESULT.idFromName(state);
-  const response = await c.env.OAUTH_RESULT.get(id).fetch(
-    `https://oauth-result/?key=${encodeURIComponent(stateKey("result", state))}&provider=${encodeURIComponent(provider)}`,
+  const input = claimSchema.safeParse(await c.req.json().catch(() => null));
+  if (!/^[a-f0-9]{64}$/.test(state) || !input.success)
+    return c.json({ error: "invalid_request" }, 400);
+  const hash = await sha256(input.data.verifier);
+  const response = await c.env.OAUTH_RESULT.get(
+    c.env.OAUTH_RESULT.idFromName(state),
+  ).fetch(
+    `https://oauth-result/?key=${encodeURIComponent(stateKey("result", state))}&provider=${encodeURIComponent(provider)}&claim_hash=${hash}&action=claim`,
+    { method: "POST", body: "{}" },
   );
   if (response.status === 202) return c.body(null, 202);
-  if (!response.ok) return c.json({ error: "oauth_result_error" }, 502);
-  const result = (await response.json()) as { provider?: string };
-  if (result.provider !== provider)
-    return c.json({ error: "provider_mismatch" }, 400);
-  return c.json(result);
+  if (!response.ok) return c.json({ error: "invalid_transaction" }, 404);
+  const { claimHash: _claimHash, ...result } =
+    (await response.json()) as Record<string, unknown>;
+  return c.json(result, 200, { "Cache-Control": "no-store" });
 });
 
 oauth.post("/device", async (c) => {

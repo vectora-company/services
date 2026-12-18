@@ -1,7 +1,7 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it, vi, afterEach } from "vitest";
 import { oauth } from "../../src/oauth/routes";
-import { createSession, sha256Hex } from "../../src/auth/session";
+import { createSession } from "../../src/auth/session";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -21,27 +21,6 @@ async function makeUserWithSession(withToken: boolean) {
     .run();
   const session = await createSession(env.DB, userId);
   return session.token;
-}
-
-async function makeProVectoraToken(tier: "free" | "pro" = "pro") {
-  const userId = crypto.randomUUID();
-  await env.DB.prepare(
-    "INSERT INTO users (id, email, password_hash) VALUES (?, ?, ?)",
-  )
-    .bind(userId, `${userId}@example.com`, "pbkdf2$1$AA==$AA==")
-    .run();
-  await env.DB.prepare(
-    "INSERT INTO subscriptions (id, user_id, tier, status, currency) VALUES (?, ?, ?, 'active', 'BRL')",
-  )
-    .bind(crypto.randomUUID(), userId, tier)
-    .run();
-  const token = `vectora-token-${userId}`;
-  await env.DB.prepare(
-    "INSERT INTO tokens (id, user_id, token, token_hash) VALUES (?, ?, ?, ?)",
-  )
-    .bind(crypto.randomUUID(), userId, token, await sha256Hex(token))
-    .run();
-  return { userId, token };
 }
 
 describe("POST /oauth/device", () => {
@@ -145,283 +124,163 @@ describe("POST /oauth/device", () => {
   });
 });
 
-describe("OAuth broker de integrações", () => {
-  function makeOAuthResultTestEnv() {
+describe("OAuth gratuito de integrações", () => {
+  function runtime() {
     const values = new Map<string, string>();
     const binding = {
       idFromName: (name: string) => name,
       get: (id: string) => ({
         fetch: async (input: string, init?: RequestInit) => {
           const url = new URL(input);
-          const key = `${id}:${url.searchParams.get("key") ?? ""}`;
-          if (
-            init?.method === "POST" &&
-            url.searchParams.get("action") === "claim"
-          ) {
+          const key = `${id}:${url.searchParams.get("key")}`;
+          if (url.searchParams.get("action") === "claim") {
             const value = values.get(key);
-            if (value === undefined) return new Response(null, { status: 202 });
-            const provider = url.searchParams.get("provider");
-            if (provider && JSON.parse(value).provider !== provider)
-              return Response.json(
-                { error: "provider_mismatch" },
-                { status: 409 },
-              );
+            if (!value) return new Response(null, { status: 202 });
+            const parsed = JSON.parse(value) as {
+              provider: string;
+              claimHash?: string;
+            };
+            if (
+              parsed.provider !== url.searchParams.get("provider") ||
+              (url.searchParams.has("claim_hash") &&
+                parsed.claimHash !== url.searchParams.get("claim_hash"))
+            )
+              return new Response(null, { status: 403 });
             values.delete(key);
-            return new Response(value, { status: 200 });
+            return Response.json(parsed);
           }
           if (init?.method === "POST") {
-            const payload = JSON.parse(String(init.body)) as { value: string };
-            values.set(key, payload.value);
-            return new Response(null, { status: 204 });
+            values.set(
+              key,
+              (JSON.parse(String(init.body)) as { value: string }).value,
+            );
+            return Response.json({ ok: true });
           }
-          if (init?.method === "DELETE") {
-            values.delete(key);
-            return new Response(null, { status: 204 });
-          }
-          const value = values.get(key);
-          if (value === undefined) return new Response(null, { status: 202 });
-          if (url.searchParams.get("consume") !== "false") values.delete(key);
-          return new Response(JSON.stringify(JSON.parse(value)), {
-            status: 200,
-            headers: { "Content-Type": "application/json" },
-          });
+          return new Response(null, { status: 202 });
         },
       }),
     };
-    return { ...env, OAUTH_RESULT: binding } as unknown as typeof env;
+    return {
+      ...env,
+      OAUTH_RESULT: binding,
+      AUTH_LOGIN_LIMITER: { limit: async () => ({ success: true }) },
+      GITHUB_OAUTH_CLIENT_ID: "client",
+      GITHUB_OAUTH_CLIENT_SECRET: "secret",
+    } as unknown as typeof env;
   }
-
-  async function startGithub(state: string, runtimeEnv: typeof env) {
-    const { token } = await makeProVectoraToken();
-    const response = await oauth.request(
-      `/integrations/github/start?state=${state}&return_to=https%3A%2F%2Fabc.vectora.chat%2Fauth%2Fgithub%2Fcallback`,
-      { headers: { "X-Vectora-Token": token } },
-      runtimeEnv,
-    );
-    expect(response.status).toBe(302);
+  const verifier = "v".repeat(43);
+  async function hash(value: string) {
+    return Array.from(
+      new Uint8Array(
+        await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)),
+      ),
+      (b) => b.toString(16).padStart(2, "0"),
+    ).join("");
   }
-
-  it("exige token de conta e assinatura Pro antes de expor provedores", async () => {
-    const anonymous = await oauth.request("/integrations/providers", {}, env);
-    expect(anonymous.status).toBe(401);
-
-    const { token } = await makeProVectoraToken("free");
-    const free = await oauth.request(
-      "/integrations/providers",
-      { headers: { "X-Vectora-Token": token } },
-      env,
-    );
-    expect(free.status).toBe(403);
-    expect(await free.json()).toEqual({ error: "pro_required" });
-  });
-
-  it("rejeita state curto e redirect fora de vectora.chat", async () => {
-    const originalId = (env as unknown as Record<string, string | undefined>)
-      .GITHUB_OAUTH_CLIENT_ID;
-    const originalSecret = (
-      env as unknown as Record<string, string | undefined>
-    ).GITHUB_OAUTH_CLIENT_SECRET;
-    const runtimeEnv = env as unknown as Record<string, string | undefined>;
-    const { token } = await makeProVectoraToken();
-    runtimeEnv.GITHUB_OAUTH_CLIENT_ID = "company-client";
-    runtimeEnv.GITHUB_OAUTH_CLIENT_SECRET = "company-secret";
-    try {
-      const short = await oauth.request(
-        "/integrations/github/start?state=short&return_to=https%3A%2F%2Fabc.vectora.chat%2Fauth%2Fgithub%2Fcallback",
-        { headers: { "X-Vectora-Token": token } },
-        env,
-      );
-      expect(short.status).toBe(400);
-      const invalidRedirect = await oauth.request(
-        `/integrations/github/start?state=${"a".repeat(32)}&return_to=https%3A%2F%2Fevil.example%2Fcallback`,
-        { headers: { "X-Vectora-Token": token } },
-        env,
-      );
-      expect(invalidRedirect.status).toBe(400);
-    } finally {
-      runtimeEnv.GITHUB_OAUTH_CLIENT_ID = originalId;
-      runtimeEnv.GITHUB_OAUTH_CLIENT_SECRET = originalSecret;
-    }
-  });
-
-  it("exige o segredo de aplicação no polling do resultado", async () => {
-    const state = "a".repeat(32);
+  async function start(bindings: typeof env) {
     const response = await oauth.request(
+      "/integrations/github/start",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ claimHash: await hash(verifier) }),
+      },
+      bindings,
+    );
+    expect(response.status).toBe(200);
+    return (await response.json()) as {
+      state: string;
+      authorizationUrl: string;
+    };
+  }
+  async function claim(bindings: typeof env, state: string, proof: string) {
+    return oauth.request(
       `/integrations/github/result/${state}`,
-      {},
-      env,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ verifier: proof }),
+      },
+      bindings,
     );
-    expect(response.status).toBe(401);
+  }
+  it("lista provedores e inicia sem conta, licença ou segredo do Vectora", async () => {
+    const bindings = runtime();
+    const providers = await oauth.request(
+      "/integrations/providers",
+      {},
+      bindings,
+    );
+    expect(await providers.json()).toMatchObject({
+      providers: expect.arrayContaining(["github"]),
+    });
+    const transaction = await start(bindings);
+    const url = new URL(transaction.authorizationUrl);
+    expect(url.searchParams.get("state")).toBe(transaction.state);
+    expect(url.searchParams.get("code_challenge_method")).toBe("S256");
+    expect((await claim(bindings, transaction.state, verifier)).status).toBe(
+      202,
+    );
   });
-
-  it("não conclui a autorização OAuth se a assinatura vencer durante o fluxo", async () => {
-    const runtime = makeOAuthResultTestEnv();
-    const runtimeEnv = runtime as unknown as Record<string, string | undefined>;
-    const originalId = runtimeEnv.GITHUB_OAUTH_CLIENT_ID;
-    const originalSecret = runtimeEnv.GITHUB_OAUTH_CLIENT_SECRET;
-    runtimeEnv.GITHUB_OAUTH_CLIENT_ID = "company-client";
-    runtimeEnv.GITHUB_OAUTH_CLIENT_SECRET = "company-secret";
-    try {
-      const { userId, token } = await makeProVectoraToken();
-      const state = "p".repeat(32);
-      const start = await oauth.request(
-        `/integrations/github/start?state=${state}&return_to=https%3A%2F%2Fabc.vectora.chat%2Fauth%2Fgithub%2Fcallback`,
-        { headers: { "X-Vectora-Token": token } },
-        runtime,
-      );
-      expect(start.status).toBe(302);
-      await env.DB.prepare(
-        "UPDATE subscriptions SET tier = 'free' WHERE user_id = ?",
-      )
-        .bind(userId)
-        .run();
-
-      const exchange = vi.fn();
-      vi.stubGlobal("fetch", exchange);
-      const callback = await oauth.request(
-        `/integrations/github/callback?state=${state}&code=authorization-code`,
-        {},
-        runtime,
-      );
-      expect(callback.status).toBe(302);
-      expect(exchange).not.toHaveBeenCalled();
-
-      const result = await oauth.request(
-        `/integrations/github/result/${state}`,
-        { headers: { Authorization: "Bearer test-oauth-secret" } },
-        runtime,
-      );
-      expect(await result.json()).toEqual({
-        provider: "github",
-        error: "pro_required",
-      });
-    } finally {
-      runtimeEnv.GITHUB_OAUTH_CLIENT_ID = originalId;
-      runtimeEnv.GITHUB_OAUTH_CLIENT_SECRET = originalSecret;
-    }
-  });
-
-  it("finaliza negações, tokens ausentes e falhas de troca como resultados terminais", async () => {
-    const runtime = makeOAuthResultTestEnv();
-    const runtimeEnv = runtime as unknown as Record<string, string | undefined>;
-    const originalId = runtimeEnv.GITHUB_OAUTH_CLIENT_ID;
-    const originalSecret = runtimeEnv.GITHUB_OAUTH_CLIENT_SECRET;
-    runtimeEnv.GITHUB_OAUTH_CLIENT_ID = "company-client";
-    runtimeEnv.GITHUB_OAUTH_CLIENT_SECRET = "company-secret";
-    try {
-      const deniedState = "d".repeat(32);
-      await startGithub(deniedState, runtime);
-      const denied = await oauth.request(
-        `/integrations/github/callback?state=${deniedState}&error=access_denied`,
-        {},
-        runtime,
-      );
-      expect(denied.status).toBe(302);
-      const deniedResult = await oauth.request(
-        `/integrations/github/result/${deniedState}`,
-        { headers: { Authorization: "Bearer test-oauth-secret" } },
-        runtime,
-      );
-      expect(await deniedResult.json()).toMatchObject({
-        provider: "github",
-        error: "access_denied",
-      });
-
-      const missingState = "m".repeat(32);
-      await startGithub(missingState, runtime);
-      vi.stubGlobal(
-        "fetch",
-        vi.fn(async () => new Response(JSON.stringify({ ok: true }))),
-      );
-      const missing = await oauth.request(
-        `/integrations/github/callback?state=${missingState}&code=missing`,
-        {},
-        runtime,
-      );
-      expect(missing.status).toBe(302);
-      const missingResult = await oauth.request(
-        `/integrations/github/result/${missingState}`,
-        { headers: { Authorization: "Bearer test-oauth-secret" } },
-        runtime,
-      );
-      expect(await missingResult.json()).toMatchObject({
-        error: "token_missing",
-      });
-
-      const networkState = "n".repeat(32);
-      await startGithub(networkState, runtime);
-      vi.stubGlobal(
-        "fetch",
-        vi.fn(async () => {
-          throw new Error("network down");
-        }),
-      );
-      const network = await oauth.request(
-        `/integrations/github/callback?state=${networkState}&code=network`,
-        {},
-        runtime,
-      );
-      expect(network.status).toBe(302);
-      const networkResult = await oauth.request(
-        `/integrations/github/result/${networkState}`,
-        { headers: { Authorization: "Bearer test-oauth-secret" } },
-        runtime,
-      );
-      expect(await networkResult.json()).toMatchObject({
-        error: "token_exchange_failed",
-      });
-    } finally {
-      runtimeEnv.GITHUB_OAUTH_CLIENT_ID = originalId;
-      runtimeEnv.GITHUB_OAUTH_CLIENT_SECRET = originalSecret;
-    }
-  });
-
-  it("reivindica o estado antes da troca e rejeita callbacks concorrentes", async () => {
-    const runtime = makeOAuthResultTestEnv();
-    const runtimeEnv = runtime as unknown as Record<string, string | undefined>;
-    const originalId = runtimeEnv.GITHUB_OAUTH_CLIENT_ID;
-    const originalSecret = runtimeEnv.GITHUB_OAUTH_CLIENT_SECRET;
-    runtimeEnv.GITHUB_OAUTH_CLIENT_ID = "company-client";
-    runtimeEnv.GITHUB_OAUTH_CLIENT_SECRET = "company-secret";
-    try {
-      const state = "c".repeat(32);
-      await startGithub(state, runtime);
-      vi.stubGlobal(
-        "fetch",
-        vi.fn(
-          async () =>
-            new Response(JSON.stringify({ access_token: "winner" }), {
-              headers: { "Content-Type": "application/json" },
-            }),
-        ),
-      );
-      const responses = await Promise.all([
-        oauth.request(
-          `/integrations/github/callback?state=${state}&code=one`,
+  it("protege o resultado com o verificador e permite apenas uma leitura", async () => {
+    const bindings = runtime();
+    const { state } = await start(bindings);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json({ access_token: "token" })),
+    );
+    expect(
+      (
+        await oauth.request(
+          `/integrations/github/callback?state=${state}&code=code`,
           {},
-          runtime,
-        ),
-        oauth.request(
-          `/integrations/github/callback?state=${state}&code=two`,
+          bindings,
+        )
+      ).status,
+    ).toBe(200);
+    expect((await claim(bindings, state, "x".repeat(43))).status).toBe(404);
+    const result = await claim(bindings, state, verifier);
+    expect(await result.json()).toEqual({
+      provider: "github",
+      accessToken: "token",
+      refreshToken: null,
+    });
+    expect((await claim(bindings, state, verifier)).status).toBe(202);
+    expect(
+      (
+        await oauth.request(
+          `/integrations/github/callback?state=${state}&code=again`,
           {},
-          runtime,
-        ),
-      ]);
-      expect(responses.map((response) => response.status).sort()).toEqual([
-        302, 400,
-      ]);
-      const result = await oauth.request(
-        `/integrations/github/result/${state}`,
-        { headers: { Authorization: "Bearer test-oauth-secret" } },
-        runtime,
-      );
-      expect(await result.json()).toMatchObject({
-        provider: "github",
-        accessToken: "winner",
-      });
-    } finally {
-      runtimeEnv.GITHUB_OAUTH_CLIENT_ID = originalId;
-      runtimeEnv.GITHUB_OAUTH_CLIENT_SECRET = originalSecret;
-    }
+          bindings,
+        )
+      ).status,
+    ).toBe(400);
+  });
+  it("trata recusa e entrada inválida sem expor tokens", async () => {
+    const bindings = runtime();
+    expect(
+      (
+        await oauth.request(
+          "/integrations/github/start",
+          { method: "POST", body: "{}" },
+          bindings,
+        )
+      ).status,
+    ).toBe(400);
+    expect((await claim(bindings, "invalid", verifier)).status).toBe(400);
+    const { state } = await start(bindings);
+    expect(
+      (
+        await oauth.request(
+          `/integrations/github/callback?state=${state}&error=access_denied`,
+          {},
+          bindings,
+        )
+      ).status,
+    ).toBe(200);
+    expect(await (await claim(bindings, state, verifier)).json()).toEqual({
+      provider: "github",
+      error: "authorization_denied",
+    });
   });
 });

@@ -40,6 +40,17 @@ export const ACCESS_POLICY: readonly AccessRule[] = [
   { path: "/download/*", access: "public" },
   { path: "/version/*", access: "public" },
   { path: "/telemetry/update-result", access: "public" },
+  { path: "/oauth/integrations/providers", access: "public" },
+  {
+    path: "/oauth/integrations/:provider/start",
+    method: "POST",
+    access: "public",
+  },
+  {
+    path: "/oauth/integrations/:provider/result/:state",
+    method: "POST",
+    access: "public",
+  },
   { path: "/oauth/integrations/:provider/callback", access: "public" },
   { path: "/waitlist", access: "public" },
   { path: "/remote-relay/sessions/check", access: "public" },
@@ -72,9 +83,6 @@ export const ACCESS_POLICY: readonly AccessRule[] = [
   { path: "/organizations", method: "POST", access: "pro" },
   { path: "/organizations/*", access: "free" },
   { path: "/remote-relay/*", access: "pro" },
-  { path: "/oauth/integrations/providers", access: "pro" },
-  { path: "/oauth/integrations/:provider/start", access: "pro" },
-  { path: "/oauth/integrations/:provider/result/:state", access: "pro" },
 ];
 
 function segments(path: string): string[] {

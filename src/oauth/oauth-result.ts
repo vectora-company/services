@@ -25,6 +25,9 @@ export class OAuthResult implements DurableObject {
           return Response.json({ error: "provider_mismatch" }, { status: 409 });
         }
       }
+      const expectedHash = url.searchParams.get("claim_hash");
+      if (expectedHash && JSON.parse(entry.value).claimHash !== expectedHash)
+        return Response.json({ error: "invalid_claim" }, { status: 403 });
       await this.state.storage.delete(key);
       return Response.json(JSON.parse(entry.value));
     }
