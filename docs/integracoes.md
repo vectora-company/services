@@ -227,6 +227,8 @@ e `claimHash`, e entrega o resultado uma única vez mediante o verificador em
 `POST /oauth/integrations/:provider/result/:state`. O fluxo da Engine usa
 `/engine-oauth` e exige uma sessão e um dispositivo ativo. Para integrações
 gratuitas sem conta Vectora, use o fluxo público.
+`POST /oauth/integrations/:provider/refresh` recebe o refresh token para
+provedores com renovação habilitada.
 
 Os registros de OAuth não criam aplicativos nos fornecedores. Aprovações,
 escopos, callbacks e credenciais precisam ser configurados no console de cada

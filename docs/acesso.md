@@ -78,7 +78,7 @@ transferência de propriedade exige que o novo dono tenha Pro.
 | `/oauth/integrations/providers`                    | public | provedores configurados                              |
 | `POST /oauth/integrations/:provider/start`         | public | inicia autorização com PKCE e verificador de entrega |
 | `POST /oauth/integrations/:provider/result/:state` | public | entrega única mediante verificador                   |
-| `POST /oauth/integrations/google/refresh`          | public | renova token Google mediante refresh token           |
+| `POST /oauth/integrations/:provider/refresh`       | public | renova token no provedor configurado                 |
 | `/oauth/integrations/:provider/callback`           | public | retorno do provedor, validado pelo state             |
 | `/waitlist`                                        | public | lista de espera, com Turnstile                       |
 | `/remote-relay/sessions/check`                     | public | token da sessão de relay é a credencial              |

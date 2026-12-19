@@ -308,6 +308,42 @@ describe("OAuth gratuito de integrações", () => {
       refreshToken: null,
     });
   });
+  it("renova apenas provedores habilitados que suportam refresh", async () => {
+    const bindings = {
+      ...runtime(),
+      LINEAR_OAUTH_CLIENT_ID: "client",
+      LINEAR_OAUTH_CLIENT_SECRET: "secret",
+      OAUTH_ENABLED_PROVIDERS: "linear",
+    } as unknown as typeof env;
+    const fetchMock = vi.fn(async () =>
+      Response.json({
+        access_token: "renewed",
+        refresh_token: "rotated",
+        expires_in: 3600,
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const input = {
+      method: "POST",
+      body: JSON.stringify({ refreshToken: "refresh" }),
+    };
+    const response = await oauth.request(
+      "/integrations/linear/refresh",
+      input,
+      bindings,
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      accessToken: "renewed",
+      refreshToken: "rotated",
+      expiresIn: 3600,
+    });
+    expect(
+      (await oauth.request("/integrations/slack/refresh", input, bindings))
+        .status,
+    ).toBe(503);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
   it("trata recusa e entrada inválida sem expor tokens", async () => {
     const bindings = runtime();
     expect(
