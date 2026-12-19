@@ -23,6 +23,10 @@ Hono como todo o resto do repo — upgrade de WebSocket + Durable Object não
 combina bem com o roteador padrão do Hono. Intencional, não um desvio de
 padrão a corrigir.
 
+## Integrações
+
+Consulte o [catálogo de integrações](docs/integracoes.md) para capacidades, autenticação e prioridades.
+
 ## Rotas
 
 O nível de cada rota (público, Free, admin ou Pro) está em [docs/acesso.md](docs/acesso.md) e em `src/access/policy.ts`. Free exige login; o broker de integrações OAuth é público e valida cada transação pelo verificador. Uma rota nova só sobe depois de declarar o nível.
