@@ -19,6 +19,7 @@ describe("provedores OAuth", () => {
       scopes: "data:read",
       pkce: true,
       refresh: true,
+      authorizeParameters: { access_level: "read_only", response_type: "code" },
     });
   });
 

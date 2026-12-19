@@ -314,6 +314,7 @@ export const integrationProviders: readonly ProviderDefinition[] = [
     scopes: "data:read",
     pkce: true,
     refresh: true,
+    authorizeParameters: { access_level: "read_only", response_type: "code" },
   },
   {
     id: "monday",
