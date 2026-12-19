@@ -6,6 +6,7 @@ export type ProviderDefinition = {
   credentials: string;
   authorizeUrl: string;
   tokenUrl: string;
+  refreshUrl?: string;
   scopes?: string;
   pkce?: boolean;
   tokenAuth?: TokenAuth;
@@ -277,6 +278,7 @@ export const integrationProviders: readonly ProviderDefinition[] = [
     credentials: "FIGMA",
     authorizeUrl: "https://www.figma.com/oauth",
     tokenUrl: "https://api.figma.com/v1/oauth/token",
+    refreshUrl: "https://api.figma.com/v1/oauth/refresh",
     scopes: "file_content:read",
     tokenAuth: "basic",
     pkce: true,

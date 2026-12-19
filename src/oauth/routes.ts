@@ -26,6 +26,7 @@ type OAuthConfig = {
   clientSecret: string;
   authorizeUrl: string;
   tokenUrl: string;
+  refreshUrl?: string;
   scopes: string;
   callbackPath: string;
   pkce?: boolean;
@@ -242,9 +243,9 @@ oauth.post("/integrations/:provider/refresh", async (c) => {
   if (!input.success) return c.json({ error: "invalid_request" }, 400);
   try {
     const response = await fetch(
-      config.tokenUrl,
+      config.refreshUrl ?? config.tokenUrl,
       tokenRequest(config, {
-        grant_type: "refresh_token",
+        ...(config.refreshUrl ? {} : { grant_type: "refresh_token" }),
         refresh_token: input.data.refreshToken,
       }),
     );

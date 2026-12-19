@@ -9,6 +9,18 @@ import {
 } from "../../src/oauth/providers";
 
 describe("provedores OAuth", () => {
+  it("usa o endpoint dedicado de renovação do Figma", () => {
+    const env = {
+      OAUTH_ENABLED_PROVIDERS: "figma",
+      FIGMA_OAUTH_CLIENT_ID: "id",
+      FIGMA_OAUTH_CLIENT_SECRET: "secret",
+    } as unknown as Env;
+    expect(additionalConfigFor("figma", env)).toMatchObject({
+      tokenAuth: "basic",
+      refresh: true,
+      refreshUrl: "https://api.figma.com/v1/oauth/refresh",
+    });
+  });
   it("renova credenciais Todoist com PKCE e acesso somente de leitura", () => {
     const env = {
       OAUTH_ENABLED_PROVIDERS: "todoist",
