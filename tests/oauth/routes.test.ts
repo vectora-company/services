@@ -256,6 +256,94 @@ describe("OAuth gratuito de integrações", () => {
       ).status,
     ).toBe(400);
   });
+  it("entrega o token de usuário do Slack somente após consentimento", async () => {
+    const bindings = {
+      ...runtime(),
+      SLACK_OAUTH_CLIENT_ID: "slack-client",
+      SLACK_OAUTH_CLIENT_SECRET: "slack-secret",
+      OAUTH_ENABLED_PROVIDERS: "slack",
+    } as unknown as typeof env;
+    const start = await oauth.request(
+      "/integrations/slack/start",
+      {
+        method: "POST",
+        body: JSON.stringify({ claimHash: await hash(verifier) }),
+      },
+      bindings,
+    );
+    expect(start.status).toBe(200);
+    const transaction = (await start.json()) as {
+      state: string;
+      authorizationUrl: string;
+    };
+    const url = new URL(transaction.authorizationUrl);
+    expect(url.searchParams.get("user_scope")).toContain("channels:read");
+    expect(url.searchParams.has("code_challenge")).toBe(false);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json({
+          ok: true,
+          authed_user: { access_token: "user-token" },
+        }),
+      ),
+    );
+    expect(
+      (
+        await oauth.request(
+          `/integrations/slack/callback?state=${transaction.state}&code=code`,
+          {},
+          bindings,
+        )
+      ).status,
+    ).toBe(200);
+    const result = await oauth.request(
+      `/integrations/slack/result/${transaction.state}`,
+      { method: "POST", body: JSON.stringify({ verifier }) },
+      bindings,
+    );
+    expect(await result.json()).toEqual({
+      provider: "slack",
+      accessToken: "user-token",
+      refreshToken: null,
+    });
+  });
+  it("renova apenas provedores habilitados que suportam refresh", async () => {
+    const bindings = {
+      ...runtime(),
+      LINEAR_OAUTH_CLIENT_ID: "client",
+      LINEAR_OAUTH_CLIENT_SECRET: "secret",
+      OAUTH_ENABLED_PROVIDERS: "linear",
+    } as unknown as typeof env;
+    const fetchMock = vi.fn(async () =>
+      Response.json({
+        access_token: "renewed",
+        refresh_token: "rotated",
+        expires_in: 3600,
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const input = {
+      method: "POST",
+      body: JSON.stringify({ refreshToken: "refresh" }),
+    };
+    const response = await oauth.request(
+      "/integrations/linear/refresh",
+      input,
+      bindings,
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      accessToken: "renewed",
+      refreshToken: "rotated",
+      expiresIn: 3600,
+    });
+    expect(
+      (await oauth.request("/integrations/slack/refresh", input, bindings))
+        .status,
+    ).toBe(503);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
   it("trata recusa e entrada inválida sem expor tokens", async () => {
     const bindings = runtime();
     expect(
@@ -343,5 +431,21 @@ describe("Google token renewal", () => {
       bindings,
     );
     expect(revoked.status).toBe(401);
+  });
+
+  it("does not report a provider outage as a revoked connection", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json({ error: "server_error" }, { status: 503 }),
+      ),
+    );
+    const response = await oauth.request(
+      "/integrations/google/refresh",
+      { method: "POST", body: JSON.stringify({ refreshToken: "refresh" }) },
+      bindings,
+    );
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ error: "refresh_unavailable" });
   });
 });

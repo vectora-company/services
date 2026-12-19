@@ -2,10 +2,25 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { requireUserId } from "../auth/routes";
 import { configFor } from "../oauth/routes";
+import {
+  integrationProviders,
+  authorizationParameters,
+  tokenRequest,
+  tokenPayload,
+} from "../oauth/providers";
 import type { Env } from "../gateway/types";
 
 export const engineOAuth = new Hono<{ Bindings: Env }>();
-const providerSchema = z.enum(["github", "gitlab", "google"]);
+const providerSchema = z
+  .string()
+  .refine((id) =>
+    [
+      "github",
+      "gitlab",
+      "google",
+      ...integrationProviders.map((p) => p.id),
+    ].includes(id),
+  );
 const startSchema = z
   .object({
     deviceId: z.string().uuid(),
@@ -164,13 +179,14 @@ engineOAuth.post("/:provider/start", async (c) => {
     )
     .run();
   const url = new URL(config.authorizeUrl);
-  url.searchParams.set("client_id", config.clientId);
+  url.searchParams.set(
+    config.clientIdParameter ?? "client_id",
+    config.clientId,
+  );
   url.searchParams.set("redirect_uri", callback(c.env, provider.data));
   url.searchParams.set("response_type", "code");
-  url.searchParams.set("scope", config.scopes);
   url.searchParams.set("state", state);
-  url.searchParams.set("code_challenge", challenge);
-  url.searchParams.set("code_challenge_method", "S256");
+  authorizationParameters(config, url, challenge);
   if (provider.data === "google")
     url.searchParams.set("access_type", "offline");
   return c.json({
@@ -215,39 +231,29 @@ engineOAuth.get("/:provider/callback", async (c) => {
     const pending = (await open(c.env, state, row.encrypted)) as {
       verifier: string;
     };
-    const response = await fetch(config.tokenUrl, {
-      method: "POST",
-      headers: {
-        Accept: "application/json",
-        "Content-Type": "application/x-www-form-urlencoded",
-      },
-      body: new URLSearchParams({
-        client_id: config.clientId,
-        client_secret: config.clientSecret,
-        code,
-        redirect_uri: callback(c.env, provider.data),
-        grant_type: "authorization_code",
-        code_verifier: pending.verifier,
-      }),
-      redirect: "error",
-      signal: AbortSignal.timeout(20_000),
-    });
+    const parameters: Record<string, string> = {
+      code,
+      redirect_uri: callback(c.env, provider.data),
+      grant_type: "authorization_code",
+    };
+    if (config.pkce !== false) parameters.code_verifier = pending.verifier;
+    const response = await fetch(
+      config.tokenUrl,
+      tokenRequest(config, parameters),
+    );
     if (!response.ok) return fail();
     const payload = (await jsonBody(response, 32768)) as Record<
       string,
       unknown
     >;
-    const accessToken =
-      typeof payload.access_token === "string" ? payload.access_token : "";
-    if (!accessToken) return fail();
+    const token = tokenPayload(config, payload);
+    if (!token) return fail();
+    const accessToken = token.access_token as string;
     const encrypted = await seal(c.env, state, {
       accessToken,
       refreshToken:
-        typeof payload.refresh_token === "string"
-          ? payload.refresh_token
-          : null,
-      expiresIn:
-        typeof payload.expires_in === "number" ? payload.expires_in : null,
+        typeof token.refresh_token === "string" ? token.refresh_token : null,
+      expiresIn: typeof token.expires_in === "number" ? token.expires_in : null,
     });
     await c.env.DB.prepare(
       "UPDATE engine_oauth_transactions SET status='ready',encrypted=? WHERE state=? AND status='exchanging'",
@@ -325,21 +331,15 @@ engineOAuth.post("/:provider/refresh", async (c) => {
   if (!(await active(c.env, account, body.data.deviceId)))
     return c.json({ error: "device_not_found" }, 403);
   try {
-    const response = await fetch(config.tokenUrl, {
-      method: "POST",
-      redirect: "error",
-      signal: AbortSignal.timeout(20_000),
-      headers: {
-        Accept: "application/json",
-        "Content-Type": "application/x-www-form-urlencoded",
-      },
-      body: new URLSearchParams({
+    if (config.refresh === false)
+      return c.json({ error: "refresh_unsupported" }, 400);
+    const response = await fetch(
+      config.tokenUrl,
+      tokenRequest(config, {
         grant_type: "refresh_token",
-        client_id: config.clientId,
-        client_secret: config.clientSecret,
         refresh_token: body.data.refreshToken,
       }),
-    });
+    );
     if (!response.ok) return c.json({ error: "refresh_failed" }, 502);
     const payload = (await jsonBody(response, 32768)) as Record<
       string,
