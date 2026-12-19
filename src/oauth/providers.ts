@@ -58,7 +58,7 @@ export const integrationProviders: readonly ProviderDefinition[] = [
     ["outlook-calendar", "Calendars.Read"],
     ["onedrive", "Files.Read"],
     ["sharepoint", "Sites.Read.All"],
-    ["excel", "Files.Read"],
+    ["excel", "Files.ReadWrite"],
     ["microsoft-todo", "Tasks.Read"],
     ["microsoft-teams", "Team.ReadBasic.All"],
   ].map(([id, scope]): ProviderDefinition => ({
