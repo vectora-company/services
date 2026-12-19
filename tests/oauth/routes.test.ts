@@ -432,4 +432,20 @@ describe("Google token renewal", () => {
     );
     expect(revoked.status).toBe(401);
   });
+
+  it("does not report a provider outage as a revoked connection", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json({ error: "server_error" }, { status: 503 }),
+      ),
+    );
+    const response = await oauth.request(
+      "/integrations/google/refresh",
+      { method: "POST", body: JSON.stringify({ refreshToken: "refresh" }) },
+      bindings,
+    );
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ error: "refresh_unavailable" });
+  });
 });

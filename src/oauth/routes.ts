@@ -249,7 +249,17 @@ oauth.post("/integrations/:provider/refresh", async (c) => {
         refresh_token: input.data.refreshToken,
       }),
     );
-    if (!response.ok) return c.json({ error: "refresh_failed" }, 401);
+    if (!response.ok) {
+      const error = (await response.json().catch(() => null)) as {
+        error?: unknown;
+      } | null;
+      if (error?.error === "invalid_grant")
+        return c.json({ error: "refresh_revoked" }, 401);
+      return c.json(
+        { error: "refresh_unavailable" },
+        response.status >= 500 ? 503 : 502,
+      );
+    }
     const data = (await response.json()) as Record<string, unknown>;
     if (typeof data.access_token !== "string" || !data.access_token)
       return c.json({ error: "refresh_failed" }, 502);
