@@ -9,6 +9,19 @@ import {
 } from "../../src/oauth/providers";
 
 describe("provedores OAuth", () => {
+  it("renova credenciais Todoist com PKCE e acesso somente de leitura", () => {
+    const env = {
+      OAUTH_ENABLED_PROVIDERS: "todoist",
+      TODOIST_OAUTH_CLIENT_ID: "id",
+      TODOIST_OAUTH_CLIENT_SECRET: "secret",
+    } as unknown as Env;
+    expect(additionalConfigFor("todoist", env)).toMatchObject({
+      scopes: "data:read",
+      pkce: true,
+      refresh: true,
+    });
+  });
+
   it("habilita Asana, Linear e Slack apenas com cadastro e escopos esperados", () => {
     const env = {
       OAUTH_ENABLED_PROVIDERS: "asana,linear,slack",

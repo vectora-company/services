@@ -312,6 +312,8 @@ export const integrationProviders: readonly ProviderDefinition[] = [
     authorizeUrl: "https://app.todoist.com/oauth/authorize",
     tokenUrl: "https://api.todoist.com/oauth/access_token",
     scopes: "data:read",
+    pkce: true,
+    refresh: true,
   },
   {
     id: "monday",
