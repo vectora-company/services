@@ -198,6 +198,7 @@ export const integrationProviders: readonly ProviderDefinition[] = [
     scopes: "channels:read,channels:history,chat:write,search:read,files:read",
     scopeParameter: "user_scope",
     tokenLocation: "authed_user",
+    pkce: false,
   },
   {
     id: "linear",
