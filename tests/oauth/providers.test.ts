@@ -9,6 +9,45 @@ import {
 } from "../../src/oauth/providers";
 
 describe("provedores OAuth", () => {
+  it("habilita Asana, Linear e Slack apenas com cadastro e escopos esperados", () => {
+    const env = {
+      OAUTH_ENABLED_PROVIDERS: "asana,linear,slack",
+      ASANA_OAUTH_CLIENT_ID: "asana-id",
+      ASANA_OAUTH_CLIENT_SECRET: "asana-secret",
+      LINEAR_OAUTH_CLIENT_ID: "linear-id",
+      LINEAR_OAUTH_CLIENT_SECRET: "linear-secret",
+      SLACK_OAUTH_CLIENT_ID: "slack-id",
+      SLACK_OAUTH_CLIENT_SECRET: "slack-secret",
+    } as unknown as Env;
+    for (const provider of ["asana", "linear", "slack"]) {
+      const config = additionalConfigFor(provider, env);
+      expect(config?.callbackPath).toBe(
+        `/oauth/integrations/${provider}/callback`,
+      );
+    }
+    expect(additionalConfigFor("asana", env)).toMatchObject({
+      scopes: "tasks:read projects:read",
+      pkce: true,
+      refresh: true,
+    });
+    expect(additionalConfigFor("linear", env)).toMatchObject({
+      scopes: "read,write",
+      pkce: true,
+      refresh: true,
+    });
+    expect(additionalConfigFor("slack", env)).toMatchObject({
+      scopeParameter: "user_scope",
+      tokenLocation: "authed_user",
+      pkce: false,
+    });
+    expect(
+      additionalConfigFor("asana", {
+        ...env,
+        ASANA_OAUTH_CLIENT_SECRET: "",
+      } as Env),
+    ).toBeNull();
+  });
+
   it("exige cadastro e habilitação explícita por produto", () => {
     const bindings = {
       GOOGLE_OAUTH_CLIENT_ID: "id",
