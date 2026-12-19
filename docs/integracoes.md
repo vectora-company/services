@@ -236,6 +236,11 @@ fornecedor. Não registre tokens ou segredos neste documento. Integrações por
 chave de API, credenciais de serviço e URLs por instância exigem conectores
 específicos e não são habilitadas pelo broker OAuth.
 
+O manifesto `docs/oauth/slack-manifest.json` configura o acesso delegado ao
+usuário do Slack. O Socket Mode continua exigindo os tokens próprios de bot e
+aplicativo. O aplicativo precisa de distribuição habilitada para atender
+workspaces externos, conforme as regras do Slack.
+
 O registro do Vectora já inclui Gemini, OpenAI, Anthropic, Cohere, Tavily, GitHub, GitLab, Google, Google Drive, Gmail, Slack, Telegram, Discord, Email Connect, Home Assistant, Linear, Jira, Notion, Resend, SendGrid, OpenRouter, Cloudflare, Ollama, llama.cpp e Mailgun. O Services contém fluxos OAuth para GitHub, GitLab e Google em código. A disponibilidade depende da configuração do ambiente e do produto habilitado. A ferramenta pública de YouTube não estabelece autorização da conta.
 
 Prioridade sugerida

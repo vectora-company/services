@@ -75,7 +75,7 @@ export const integrationProviders: readonly ProviderDefinition[] = [
     credentials: "ATLASSIAN",
     authorizeUrl: "https://auth.atlassian.com/authorize",
     tokenUrl: "https://auth.atlassian.com/oauth/token",
-    scopes: "read:jira-work read:jira-user offline_access",
+    scopes: "read:jira-work write:jira-work read:jira-user offline_access",
     tokenAuth: "json",
     refresh: true,
     authorizeParameters: { audience: "api.atlassian.com", prompt: "consent" },
