@@ -52,7 +52,7 @@ export const ACCESS_POLICY: readonly AccessRule[] = [
     access: "public",
   },
   {
-    path: "/oauth/integrations/google/refresh",
+    path: "/oauth/integrations/:provider/refresh",
     method: "POST",
     access: "public",
   },

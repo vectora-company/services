@@ -9,6 +9,13 @@ import { Hono } from "hono";
 import type { Env } from "../gateway/types";
 import { requireUserId } from "../auth/routes";
 import { z } from "zod";
+import {
+  additionalConfigFor,
+  integrationProviders,
+  authorizationParameters,
+  tokenRequest,
+  tokenPayload,
+} from "./providers";
 
 const OAUTH_TTL_SECONDS = 300;
 const OAUTH_STATE_PATTERN = /^[A-Za-z0-9_-]{32,128}$/;
@@ -19,8 +26,16 @@ type OAuthConfig = {
   clientSecret: string;
   authorizeUrl: string;
   tokenUrl: string;
+  refreshUrl?: string;
   scopes: string;
   callbackPath: string;
+  pkce?: boolean;
+  tokenAuth?: "form" | "json" | "basic" | "basic-json";
+  scopeParameter?: "scope" | "user_scope";
+  tokenLocation?: "authed_user";
+  authorizeParameters?: Record<string, string>;
+  refresh?: boolean;
+  clientIdParameter?: "client_id" | "client_key";
 };
 
 export function configFor(provider: string, env: Env): OAuthConfig | null {
@@ -66,9 +81,10 @@ export function configFor(provider: string, env: Env): OAuthConfig | null {
       scopes:
         "openid email profile https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/gmail.readonly",
       callbackPath: "/oauth/integrations/google/callback",
+      refresh: true,
     };
   }
-  return null;
+  return additionalConfigFor(provider, env);
 }
 
 function stateKey(kind: "pending" | "result", state: string): string {
@@ -149,9 +165,12 @@ function completionPage(success: boolean): Response {
 export const oauth = new Hono<{ Bindings: Env }>();
 
 oauth.get("/integrations/providers", (c) => {
-  const providers = (["github", "gitlab", "google"] as const).filter(
-    (provider) => configFor(provider, c.env) !== null,
-  );
+  const providers = [
+    "github",
+    "gitlab",
+    "google",
+    ...integrationProviders.map((p) => p.id),
+  ].filter((provider) => configFor(provider, c.env) !== null);
   return c.json({ providers });
 });
 
@@ -190,13 +209,14 @@ oauth.post("/integrations/:provider/start", async (c) => {
     c.env.OAUTH_PUBLIC_URL ?? c.env.APP_URL,
   ).toString();
   const authorize = new URL(config.authorizeUrl);
-  authorize.searchParams.set("client_id", config.clientId);
+  authorize.searchParams.set(
+    config.clientIdParameter ?? "client_id",
+    config.clientId,
+  );
   authorize.searchParams.set("redirect_uri", callback);
   authorize.searchParams.set("response_type", "code");
-  authorize.searchParams.set("scope", config.scopes);
   authorize.searchParams.set("state", state);
-  authorize.searchParams.set("code_challenge", challenge);
-  authorize.searchParams.set("code_challenge_method", "S256");
+  authorizationParameters(config, authorize, challenge);
   if (provider === "google") {
     authorize.searchParams.set("access_type", "offline");
     authorize.searchParams.set("prompt", "consent");
@@ -206,33 +226,40 @@ oauth.post("/integrations/:provider/start", async (c) => {
   });
 });
 
-// O refresh token pertence ao usuário e só é enviado ao endpoint fixo do Google.
-oauth.post("/integrations/google/refresh", async (c) => {
+// O refresh token só é enviado ao endpoint fixo do provedor habilitado.
+oauth.post("/integrations/:provider/refresh", async (c) => {
   const limiter = await c.env.AUTH_LOGIN_LIMITER.limit({
     key: "oauth:" + (c.req.header("cf-connecting-ip") ?? "unknown"),
   });
   if (!limiter.success) return c.json({ error: "rate_limited" }, 429);
-  const config = configFor("google", c.env);
+  const config = configFor(c.req.param("provider"), c.env);
   if (!config) return c.json({ error: "provider_not_configured" }, 503);
+  if (config.refresh !== true)
+    return c.json({ error: "refresh_unsupported" }, 400);
   const input = z
     .object({ refreshToken: z.string().min(1).max(4096) })
     .strict()
     .safeParse(await c.req.json().catch(() => null));
   if (!input.success) return c.json({ error: "invalid_request" }, 400);
   try {
-    const response = await fetch(config.tokenUrl, {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({
-        client_id: config.clientId,
-        client_secret: config.clientSecret,
-        grant_type: "refresh_token",
+    const response = await fetch(
+      config.refreshUrl ?? config.tokenUrl,
+      tokenRequest(config, {
+        ...(config.refreshUrl ? {} : { grant_type: "refresh_token" }),
         refresh_token: input.data.refreshToken,
       }),
-      redirect: "error",
-      signal: AbortSignal.timeout(20_000),
-    });
-    if (!response.ok) return c.json({ error: "refresh_failed" }, 401);
+    );
+    if (!response.ok) {
+      const error = (await response.json().catch(() => null)) as {
+        error?: unknown;
+      } | null;
+      if (error?.error === "invalid_grant")
+        return c.json({ error: "refresh_revoked" }, 401);
+      return c.json(
+        { error: "refresh_unavailable" },
+        response.status >= 500 ? 503 : 502,
+      );
+    }
     const data = (await response.json()) as Record<string, unknown>;
     if (typeof data.access_token !== "string" || !data.access_token)
       return c.json({ error: "refresh_failed" }, 502);
@@ -282,30 +309,19 @@ oauth.get("/integrations/:provider/callback", async (c) => {
     return completionPage(false);
   };
   if (!code) return fail("authorization_denied");
-  const body = new URLSearchParams({
-    client_id: config.clientId,
-    client_secret: config.clientSecret,
+  const parameters: Record<string, string> = {
     code,
     redirect_uri: new URL(
       config.callbackPath,
       c.env.OAUTH_PUBLIC_URL ?? c.env.APP_URL,
     ).toString(),
     grant_type: "authorization_code",
-    code_verifier: pending.verifier,
-  });
+  };
+  if (config.pkce !== false) parameters.code_verifier = pending.verifier;
   let response: Response;
   let payload: Record<string, unknown>;
   try {
-    response = await fetch(config.tokenUrl, {
-      method: "POST",
-      headers: {
-        Accept: "application/json",
-        "Content-Type": "application/x-www-form-urlencoded",
-      },
-      body,
-      redirect: "error",
-      signal: AbortSignal.timeout(20_000),
-    });
+    response = await fetch(config.tokenUrl, tokenRequest(config, parameters));
     if (!response.ok) {
       console.error("oauth_exchange_failed", {
         provider,
@@ -321,17 +337,12 @@ oauth.get("/integrations/:provider/callback", async (c) => {
     });
     return fail("token_exchange_failed");
   }
-  const accessToken =
-    typeof payload.access_token === "string"
-      ? payload.access_token
-      : typeof payload.authed_user === "object" && payload.authed_user !== null
-        ? ((payload.authed_user as { access_token?: string }).access_token ??
-          "")
-        : "";
-  if (!accessToken) {
-    console.error("oauth_exchange_missing_token", { provider });
-    return fail("token_missing");
-  }
+  const token = config.tokenLocation
+    ? tokenPayload(config, payload)
+    : (tokenPayload({}, payload) ??
+      tokenPayload({ tokenLocation: "authed_user" }, payload));
+  if (!token) return fail("token_missing");
+  const accessToken = token.access_token as string;
   await storeOAuthResult(
     c.env,
     state,
@@ -339,10 +350,10 @@ oauth.get("/integrations/:provider/callback", async (c) => {
       provider,
       claimHash: pending.claimHash,
       accessToken,
-      ...(typeof payload.expires_in === "number"
-        ? { expiresIn: payload.expires_in }
+      ...(typeof token.expires_in === "number"
+        ? { expiresIn: token.expires_in }
         : {}),
-      refreshToken: payload.refresh_token ?? null,
+      refreshToken: token.refresh_token ?? null,
     }),
   );
   return completionPage(true);
