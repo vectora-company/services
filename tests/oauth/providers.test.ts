@@ -9,6 +9,49 @@ import {
 } from "../../src/oauth/providers";
 
 describe("provedores OAuth", () => {
+  it("usa os escopos configurados no Zoom e autentica a troca e renovação com Basic", () => {
+    const env = {
+      OAUTH_ENABLED_PROVIDERS: "zoom",
+      ZOOM_OAUTH_CLIENT_ID: "zoom-id",
+      ZOOM_OAUTH_CLIENT_SECRET: "zoom-secret",
+    } as unknown as Env;
+    const config = additionalConfigFor("zoom", env);
+    expect(config).toMatchObject({
+      authorizeUrl: "https://zoom.us/oauth/authorize",
+      tokenUrl: "https://zoom.us/oauth/token",
+      callbackPath: "/oauth/integrations/zoom/callback",
+      tokenAuth: "basic",
+      pkce: false,
+      refresh: true,
+    });
+    if (!config) throw new Error("Zoom não configurado");
+    const url = new URL(config.authorizeUrl);
+    authorizationParameters(config, url, "challenge");
+    expect(url.searchParams.has("scope")).toBe(false);
+    expect(url.searchParams.has("code_challenge")).toBe(false);
+    for (const grant_type of ["authorization_code", "refresh_token"]) {
+      const request = tokenRequest(config, { grant_type });
+      expect(request.headers).toMatchObject({
+        Authorization: "Basic " + btoa("zoom-id:zoom-secret"),
+        "Content-Type": "application/x-www-form-urlencoded",
+      });
+      expect((request.body as URLSearchParams).get("grant_type")).toBe(
+        grant_type,
+      );
+    }
+    expect(
+      additionalConfigFor("zoom", {
+        ...env,
+        OAUTH_ENABLED_PROVIDERS: "",
+      } as Env),
+    ).toBeNull();
+    expect(
+      additionalConfigFor("zoom", {
+        ...env,
+        ZOOM_OAUTH_CLIENT_SECRET: "",
+      } as Env),
+    ).toBeNull();
+  });
   it("usa o endpoint dedicado de renovação do Figma", () => {
     const env = {
       OAUTH_ENABLED_PROVIDERS: "figma",
