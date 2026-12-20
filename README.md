@@ -171,6 +171,14 @@ URLs é `https://github.com/vectora-company/vectora/releases/download/vX.Y.Z`; u
 `--release-url=<url>` para trocá-la (só `https://github.com`). Para a linha de
 manutenção, use `--channel=maintenance`.
 
+## Diagnóstico local
+
+`scons doctor` verifica as ferramentas, o `wrangler.toml` e as migrations em
+SQLite em memória. Para saída estruturada, use
+`uv run python utils/doctor.py --json`. O comando não acessa a Cloudflare.
+O [runbook do relay](docs/relay-operacao.md) descreve a inspeção administrativa
+e a medição operacional.
+
 ## Testes
 
 `@cloudflare/vitest-plugin` (miniflare real, não mocks manuais) —

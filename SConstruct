@@ -584,6 +584,10 @@ def _action_prod(target, source, env):
 # ── Help ──────────────────────────────────────────────────────────────────────
 
 
+def _action_doctor(target, source, env):
+    _run([sys.executable, os.path.join(ROOT, "utils", "doctor.py")])
+
+
 def _action_help(target, source, env):
     sys.stdout.write("""
   Services — alvos SCons  (rodar da raiz do repositório)
@@ -598,6 +602,7 @@ def _action_help(target, source, env):
     scons tests-edge       o mesmo que `scons tests`
     scons coverage         scons tests COM relatório de cobertura
     scons coverage-edge    o mesmo que `scons coverage`
+    scons doctor           diagnóstico local somente leitura, sem rede
     scons lint             tsc --noEmit
     scons clean            remove coverage/, dist/ e .wrangler/tmp
 
@@ -629,6 +634,7 @@ _cmd("tests-edge",    _action_tests_edge)
 _cmd("coverage",      _action_coverage)
 _cmd("coverage-edge", _action_coverage_edge)
 _cmd("lint",          _action_lint)
+_cmd("doctor",        _action_doctor)
 _cmd("update",        _action_update)
 _cmd("clean",         _action_clean)
 _cmd("help",          _action_help)
