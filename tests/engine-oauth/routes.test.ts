@@ -56,6 +56,58 @@ function post(
   );
 }
 describe("Engine OAuth broker", () => {
+  it("uses the provider refresh endpoint and rejects unsupported refresh", async () => {
+    const { device, token } = await setup();
+    const bindings = {
+      ...env,
+      OAUTH_ENABLED_PROVIDERS: "figma",
+      FIGMA_OAUTH_CLIENT_ID: "client",
+      FIGMA_OAUTH_CLIENT_SECRET: "secret",
+      GITHUB_OAUTH_CLIENT_ID: "client",
+      GITHUB_OAUTH_CLIENT_SECRET: "secret",
+    };
+    const fetchProvider = vi.fn(async () =>
+      Response.json({
+        access_token: "access",
+        refresh_token: "rotated",
+        expires_in: 3600,
+      }),
+    );
+    vi.stubGlobal("fetch", fetchProvider);
+    const response = await post(
+      "/figma/refresh",
+      token,
+      {
+        deviceId: device,
+        refreshToken: "original",
+      },
+      bindings,
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      accessToken: "access",
+      refreshToken: "rotated",
+    });
+    expect(fetchProvider.mock.calls[0]).toBeDefined();
+    const calls = fetchProvider.mock.calls as unknown as [
+      string,
+      RequestInit,
+    ][];
+    expect(calls[0]?.[0]).toBe("https://api.figma.com/v1/oauth/refresh");
+    expect(String(calls[0]?.[1].body)).not.toContain("grant_type");
+    const unsupported = await post(
+      "/github/refresh",
+      token,
+      {
+        deviceId: device,
+        refreshToken: "original",
+      },
+      bindings,
+    );
+    expect(unsupported.status).toBe(400);
+    expect(fetchProvider).toHaveBeenCalledTimes(1);
+  });
+
   it("binds a PKCE transaction to the account and device and releases it once", async () => {
     const { device, token } = await setup();
     const bindings = {
