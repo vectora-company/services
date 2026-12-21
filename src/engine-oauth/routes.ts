@@ -331,12 +331,12 @@ engineOAuth.post("/:provider/refresh", async (c) => {
   if (!(await active(c.env, account, body.data.deviceId)))
     return c.json({ error: "device_not_found" }, 403);
   try {
-    if (config.refresh === false)
+    if (config.refresh !== true)
       return c.json({ error: "refresh_unsupported" }, 400);
     const response = await fetch(
-      config.tokenUrl,
+      config.refreshUrl ?? config.tokenUrl,
       tokenRequest(config, {
-        grant_type: "refresh_token",
+        ...(config.refreshUrl ? {} : { grant_type: "refresh_token" }),
         refresh_token: body.data.refreshToken,
       }),
     );
