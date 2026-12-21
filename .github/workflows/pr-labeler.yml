@@ -2,46 +2,53 @@ name: PR Labels
 
 on:
   pull_request_target:
-    types: [opened, edited, synchronize, reopened, labeled, unlabeled]
-    branches: ["**"]
+    types: [opened, edited, synchronize, reopened]
 
 permissions:
   contents: read
+  pull-requests: write
 
 jobs:
   labeler:
     name: Label PR
     runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-      pull-requests: write
     steps:
-      - uses: actions/labeler@v7
-        with:
-          repo-token: ${{ github.token }}
-      - name: Reconcile Conventional Commit labels
-        uses: actions/github-script@v9
+      - uses: actions/github-script@v9
         with:
           script: |
+            const { owner, repo } = context.repo;
+            const number = context.payload.pull_request.number;
             const title = context.payload.pull_request.title;
             const body = context.payload.pull_request.body || "";
-            const managed = new Set(["breaking-change", "enhancement", "bug", "documentation", "performance", "ci", "chore"]);
-            // Labels aplicadas pelas regras de caminho do labeler.yml: a
-            // reconciliação pelo título não pode removê-las.
-            const pathOwned = new Set(["ci"]);
+            const files = await github.paginate(github.rest.pulls.listFiles, {
+              owner, repo, pull_number: number, per_page: 100,
+            });
             const desired = new Set();
-            if (/BREAKING CHANGE/.test(body) || /^[a-z]+(?:\([^)]*\))?!:/.test(title)) desired.add("breaking-change");
+            const paths = {
+              ci: /^(\.github\/|utils\/)/,
+              worker: /^(src\/|wrangler.*\.toml$|worker-configuration\.d\.ts$)/,
+              tests: /^(tests\/|vitest.*\.mts$)/,
+              database: /^(migrations\/|scripts\/)/,
+            };
+            for (const [label, pattern] of Object.entries(paths)) {
+              if (files.some((file) => pattern.test(file.filename))) desired.add(label);
+            }
+            const kinds = { feat: "enhancement", fix: "bug", docs: "documentation",
+              perf: "performance", ci: "ci", chore: "chore", test: "chore",
+              build: "chore", style: "chore", refactor: "chore" };
             const match = title.match(/^(feat|fix|docs|perf|ci|chore|test|build|style|refactor)(?:\([^)]*\))?!?:/);
-            const byKind = { feat: "enhancement", fix: "bug", docs: "documentation", perf: "performance", ci: "ci", chore: "chore", test: "chore", build: "chore", style: "chore", refactor: "chore" };
-            if (match) desired.add(byKind[match[1]]);
+            if (match) desired.add(kinds[match[1]]);
+            if (/BREAKING CHANGE/.test(body) || /^[a-z]+(?:\([^)]*\))?!:/.test(title)) desired.add("breaking-change");
+            const managed = new Set(["breaking-change", "enhancement", "bug", "documentation",
+              "performance", "ci", "chore", "worker", "tests", "database"]);
             const current = await github.paginate(github.rest.issues.listLabelsOnIssue, {
-              owner: context.repo.owner, repo: context.repo.repo, issue_number: context.issue.number,
+              owner, repo, issue_number: number,
             });
             for (const label of current) {
-              if (managed.has(label.name) && !desired.has(label.name) && !pathOwned.has(label.name)) {
-                await github.rest.issues.removeLabel({ owner: context.repo.owner, repo: context.repo.repo, issue_number: context.issue.number, name: label.name });
+              if (managed.has(label.name) && !desired.has(label.name)) {
+                await github.rest.issues.removeLabel({ owner, repo, issue_number: number, name: label.name });
               }
             }
-            if (desired.size) {
-              await github.rest.issues.addLabels({ owner: context.repo.owner, repo: context.repo.repo, issue_number: context.issue.number, labels: [...desired] });
-            }
+            if (desired.size) await github.rest.issues.addLabels({
+              owner, repo, issue_number: number, labels: [...desired],
+            });
