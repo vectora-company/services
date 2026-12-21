@@ -52,12 +52,12 @@ transferência de propriedade exige que o novo dono tenha Pro.
 
 ## Admin: login e papel de administrador
 
-| Rota                     | Nível | O que é                                     |
-| ------------------------ | ----- | ------------------------------------------- |
-| `/admin/*`               | admin | usuários, cupons e presentes                |
-| `/library/admin/*`       | admin | curadoria: marcar entradas como verificadas |
-| `/organizations/admin/*` | admin | gestão de organizações pela plataforma      |
-| `/remote-relay/admin/*`  | admin | concessão, suspensão e auditoria do relay   |
+| Rota                     | Nível | O que é                                            |
+| ------------------------ | ----- | -------------------------------------------------- |
+| `/admin/*`               | admin | usuários, cupons, presentes e operações do gateway |
+| `/library/admin/*`       | admin | curadoria: marcar entradas como verificadas        |
+| `/organizations/admin/*` | admin | gestão de organizações pela plataforma             |
+| `/remote-relay/admin/*`  | admin | concessão, suspensão e auditoria do relay          |
 
 ## Público: sem sessão
 

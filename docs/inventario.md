@@ -47,6 +47,8 @@ Onde a tabela diz **não medido**, ninguém mediu ainda: custo e retenção entr
 | `lib`           | e-mail, filas, Turnstile e versionamento                                                                                                                                                                         | —                                                                                                          |
 
 | `engine-devices` | cadastro e revogação de chaves públicas de dispositivos | sessão autenticada e escopo de conta |
+| `engine-oauth` | broker OAuth de provedores, PKCE, entrega de uso único e renovação | sessão autenticada, dispositivo e prova de posse |
+
 | `engine-resources` | revisões de recursos opacos da Engine em D1 e R2 | sessão autenticada e autorização por conta ou organização |
 
 ## Segredos
@@ -55,7 +57,7 @@ Os valores ficam no Cloudflare (`wrangler secret put`) e nunca neste repositóri
 
 ## Contratos versionados
 
-`src/contracts` declara, com `zod`, os formatos v1 de principal, direito de uso, pareamento de dispositivo, sessão remota, comando, confirmação e evento, além de funções puras de decisão de direito de uso, estado do pareamento, chave de idempotência e ação sobre o cursor de retomada. Nenhuma rota usa esses contratos ainda.
+`src/contracts` declara, com `zod`, os formatos v1 de principal, direito de uso, pareamento de dispositivo, sessão remota, comando, confirmação e evento, além de funções puras de decisão de direito de uso, estado do pareamento, chave de idempotência e ação sobre o cursor de retomada. O remote-relay usa contratos de direito de uso e sessão. Os demais contratos dependem de seus consumidores.
 
 - **Faixa suportada:** `CONTRACT_VERSIONS` declara a versão maior mínima e máxima de cada contrato, e `negotiateMajor` escolhe a maior versão em comum entre cliente e servidor.
 - **Compatibilidade:** `tests/contracts/fixtures.ts` guarda payloads v1 congelados. Uma mudança que os quebre exige uma nova versão maior.
@@ -67,7 +69,7 @@ Os valores ficam no Cloudflare (`wrangler secret put`) e nunca neste repositóri
 - Custo e retenção das tabelas, dos Durable Objects e das filas: não medido.
 - O gateway atual mantém um único socket de conector, correlaciona uma resposta HTTP inteira e guarda requisições offline por 10 minutos, o que não serve a decisões de aprovação humana remota.
 - Direitos de uso por conta existem em `direitos de uso` e já são consultáveis, mas `license` e `billing` ainda decidem pelo plano Pro da assinatura, que gera os direitos de relay derivados.
-- Não há isolamento por organização: o modelo de dados é por conta.
+- Organizações, membros e direitos de relay possuem escopo de organização. Revisões de recursos da Engine isolam conta e organização.
 
 O módulo `engine-oauth` oferece autorização intermediada para GitHub, GitLab
 e Google configurados. O callback registrado em cada provedor é
@@ -75,3 +77,15 @@ e Google configurados. O callback registrado em cada provedor é
 exige conta Pro, dispositivo ativo e verificador de uso único. O segredo OAuth
 permanece no Worker. A renovação utiliza o endpoint do provedor configurado.
 A rotação do segredo de criptografia do Worker invalida transações pendentes.
+
+## Operação e diagnóstico
+
+`scons doctor` ou `uv run python utils/doctor.py --json` verifica ferramentas,
+bindings, limites e aplica migrations em SQLite em memória. Não acessa o
+Cloudflare nem altera bancos locais ou remotos. Node deve ser da linha 24.x.
+A verificação não comprova que os secrets ou bindings remotos estão ativos.
+
+O endpoint administrativo de operações do gateway fornece contadores por
+sessão de gateway desde a primeira medição. Consulte
+[runbook do relay](relay-operacao.md). Custos e retenção real de infraestrutura
+continuam dependentes de medição no ambiente Cloudflare.

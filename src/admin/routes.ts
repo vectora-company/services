@@ -33,6 +33,34 @@ const CreateGiftSchema = z.object({
   duration_months: z.number().int().positive().optional(),
 });
 
+const RelayOperationsRequest = z
+  .object({ token: z.string().regex(/^[a-z0-9]{10}$/) })
+  .strict();
+
+admin.post("/relay/operations", async (c) => {
+  if (!(await requireAdmin(c))) return c.json({ error: "forbidden" }, 403);
+  const body = RelayOperationsRequest.safeParse(
+    await c.req.json().catch(() => null),
+  );
+  if (!body.success) return c.json({ error: "invalid_request" }, 400);
+  const secret = c.env.GATEWAY_INTERNAL_SECRET?.trim();
+  if (!secret) return c.json({ error: "gateway_unavailable" }, 503);
+  const id = c.env.GATEWAY_SESSION.idFromName(body.data.token);
+  const response = await c.env.GATEWAY_SESSION.get(id).fetch(
+    new Request("https://gateway.vectora.chat/_operations", {
+      headers: { "X-Vectora-Internal": `Bearer ${secret}` },
+    }),
+  );
+  if (!response.ok) return c.json({ error: "gateway_unavailable" }, 503);
+  return new Response(response.body, {
+    status: 200,
+    headers: {
+      "Content-Type": "application/json",
+      "Cache-Control": "no-store",
+    },
+  });
+});
+
 admin.get("/users", async (c) => {
   const adminId = await requireAdmin(c);
   if (!adminId) return c.json({ error: "forbidden" }, 403);

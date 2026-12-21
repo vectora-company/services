@@ -344,6 +344,45 @@ describe("OAuth gratuito de integrações", () => {
     ).toBe(503);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
+  it("renova GitHub e GitLab e distingue revogação de indisponibilidade", async () => {
+    const bindings = {
+      ...runtime(),
+      GITLAB_OAUTH_CLIENT_ID: "client",
+      GITLAB_OAUTH_CLIENT_SECRET: "secret",
+    } as unknown as typeof env;
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json({ access_token: "new", refresh_token: "rotated" }),
+      )
+      .mockResolvedValueOnce(Response.json({ error: "bad_refresh_token" }))
+      .mockResolvedValueOnce(
+        Response.json({ error: "temporarily_unavailable" }, { status: 503 }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+    const request = {
+      method: "POST",
+      body: JSON.stringify({ refreshToken: "refresh" }),
+    };
+    expect(
+      (await oauth.request("/integrations/gitlab/refresh", request, bindings))
+        .status,
+    ).toBe(200);
+    const revoked = await oauth.request(
+      "/integrations/github/refresh",
+      request,
+      bindings,
+    );
+    expect(revoked.status).toBe(401);
+    expect(await revoked.json()).toEqual({ error: "refresh_revoked" });
+    const unavailable = await oauth.request(
+      "/integrations/github/refresh",
+      request,
+      bindings,
+    );
+    expect(unavailable.status).toBe(503);
+    expect(await unavailable.json()).toEqual({ error: "refresh_unavailable" });
+  });
   it("trata recusa e entrada inválida sem expor tokens", async () => {
     const bindings = runtime();
     expect(

@@ -290,3 +290,64 @@ describe("POST /admin/gifts", () => {
     expect(gifts.some((g) => g.email === "listed-gift@example.com")).toBe(true);
   });
 });
+
+describe("POST /admin/relay/operations", () => {
+  it("retorna apenas métricas sem cache para um administrador", async () => {
+    const administrator = await createUser("admin");
+    const response = await admin.request(
+      "/relay/operations",
+      authed(administrator.token, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token: "abcdefghij" }),
+      }),
+      env,
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(await response.json()).toEqual({
+      operations: null,
+      connected: false,
+      queued: 0,
+      oldestQueuedAt: null,
+      queueTtlMs: 600000,
+    });
+  });
+  it("exige administrador e valida o identificador", async () => {
+    const user = await createUser("user");
+    const administrator = await createUser("admin");
+    const request = (token: string, body: string) =>
+      authed(token, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body,
+      });
+    expect(
+      (
+        await admin.request(
+          "/relay/operations",
+          request(user.token, '{"token":"abcdefghij"}'),
+          env,
+        )
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await admin.request(
+          "/relay/operations",
+          request(administrator.token, "invalid"),
+          env,
+        )
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await admin.request(
+          "/relay/operations",
+          request(administrator.token, '{"token":"../bad"}'),
+          env,
+        )
+      ).status,
+    ).toBe(400);
+  });
+});

@@ -30,7 +30,10 @@ async function register(
   vectora_token ??= await makeProVectoraToken();
   return SELF.fetch("https://gateway.vectora.chat/register", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      "CF-Connecting-IP": crypto.randomUUID(),
+    },
     body: JSON.stringify({ fingerprint, vectora_token }),
   });
 }
@@ -422,4 +425,81 @@ describe("achado de segurança: WebSocket exige o connector_secret quando um já
       expect(wsNew.status).toBe(101);
     },
   );
+});
+
+describe("operações do gateway", () => {
+  itDO(
+    "expira a fila pelo item mais antigo e persiste a revogação",
+    async () => {
+      const registration = await register("fp-operations");
+      const { token } = (await registration.json()) as { token: string };
+      const stub = env.GATEWAY_SESSION.get(
+        env.GATEWAY_SESSION.idFromName(token),
+      );
+      const base = `https://${token}.vectora.chat`;
+      expect((await SELF.fetch(base + "/test?query=preserved")).status).toBe(
+        202,
+      );
+      expect((await SELF.fetch(base + "/test?second=1")).status).toBe(202);
+      const internal = {
+        "X-Vectora-Internal": "Bearer test-internal-secret-worker-only",
+      };
+      const { runInDurableObject, runDurableObjectAlarm } =
+        await import("cloudflare:test");
+      await runInDurableObject(stub, async (instance, state) => {
+        const queue =
+          (await state.storage.get<Array<{ path: string; enqueuedAt: number }>>(
+            "queue",
+          ))!;
+        expect(queue[0]?.path).toBe("/test?query=preserved");
+        queue[0]!.enqueuedAt = Date.now() - 700_000;
+        (instance as unknown as { queue: typeof queue }).queue = queue;
+        await state.storage.put("queue", queue);
+      });
+      expect(await runDurableObjectAlarm(stub)).toBe(true);
+      await runInDurableObject(stub, async (_instance, state) => {
+        const queue = (await state.storage.get<unknown[]>("queue"))!;
+        expect(queue).toHaveLength(1);
+        expect(await state.storage.getAlarm()).not.toBeNull();
+      });
+      const ops = await stub.fetch(
+        new Request("https://gateway.vectora.chat/_operations", {
+          headers: internal,
+        }),
+      );
+      const body = await ops.json<{
+        operations: { counts: Record<string, number> };
+        queued: number;
+      }>();
+      expect(body.queued).toBe(1);
+      expect(body.operations.counts.expired).toBe(1);
+      expect(body.operations.counts.queued).toBe(2);
+      expect(
+        (
+          await stub.fetch(
+            new Request("https://gateway.vectora.chat/_revoke", {
+              method: "DELETE",
+              headers: internal,
+            }),
+          )
+        ).status,
+      ).toBe(200);
+      await runInDurableObject(stub, async (_instance, state) => {
+        expect(await state.storage.get("queue")).toEqual([]);
+        expect(await state.storage.getAlarm()).toBeNull();
+      });
+    },
+  );
+
+  itDO("não expõe contadores pela rota pública", async () => {
+    const registration = await register("fp-operations-private");
+    const { token } = (await registration.json()) as { token: string };
+    const res = await SELF.fetch(`https://${token}.vectora.chat/_operations`);
+    expect(res.status).toBe(202);
+    const health = await SELF.fetch(
+      `https://gateway.vectora.chat/health/${token}`,
+    );
+    const body = await health.json<Record<string, unknown>>();
+    expect(body).not.toHaveProperty("operations");
+  });
 });

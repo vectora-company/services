@@ -6,6 +6,11 @@ import type {
 } from "./types";
 import { timingSafeEqual, hashConnectorSecret } from "./auth";
 import { hasProSubscription } from "../billing/access";
+import {
+  emptyOperations,
+  type GatewayEvent,
+  type GatewayOperations,
+} from "./operations";
 
 const QUEUE_TTL_DEFAULT = 600_000; // 10 min
 // 30s é por design pra request/response HTTP síncrono (callback OAuth, etc)
@@ -43,6 +48,18 @@ export class GatewaySession implements DurableObject {
         (await this.state.storage.get<string>("secretHash")) ?? null;
       this.accountId =
         (await this.state.storage.get<string>("accountId")) ?? null;
+      const sockets = this.state
+        .getWebSockets()
+        .filter((socket) => socket.readyState === WebSocket.OPEN);
+      this.ws = sockets[0] ?? null;
+      for (const socket of sockets.slice(1)) socket.close(1001, "replaced");
+      this.expireQueue(Date.now());
+      if (this.ws) {
+        this.startPing();
+        await this.flushQueue();
+      } else {
+        await this.persistQueue();
+      }
     });
   }
 
@@ -91,6 +108,22 @@ export class GatewaySession implements DurableObject {
       return this.handleSetOwner(request);
     }
 
+    if (
+      path === "/_operations" &&
+      request.method === "GET" &&
+      this.isInternalCall(request)
+    ) {
+      const operations =
+        (await this.state.storage.get<GatewayOperations>("operations")) ?? null;
+      return Response.json({
+        operations,
+        connected: this.ws !== null,
+        queued: this.queue.length,
+        oldestQueuedAt: this.queue[0]?.enqueuedAt ?? null,
+        queueTtlMs: this.ttlMs,
+      });
+    }
+
     if (!(await this.hasActiveProAccess())) {
       return Response.json({ error: "pro_required" }, { status: 403 });
     }
@@ -128,14 +161,7 @@ export class GatewaySession implements DurableObject {
     // client reconecta sozinho com o secret novo (mesmo backoff do resto
     // do protocolo), então fechar aqui não perde nenhum request em voo:
     // eles caem na fila normal, como qualquer desconexão.
-    if (this.ws) {
-      try {
-        this.ws.close(1000, "secret rotated");
-      } catch {
-        /* ignore */
-      }
-      this.ws = null;
-    }
+    this.disconnect("secret rotated");
     return Response.json({ ok: true });
   }
 
@@ -174,21 +200,21 @@ export class GatewaySession implements DurableObject {
     const [client, server] = Object.values(pair) as [WebSocket, WebSocket];
 
     this.state.acceptWebSocket(server);
-    this.replaceConnection(server);
+    await this.replaceConnection(server);
 
     return new Response(null, { status: 101, webSocket: client });
   }
 
-  private replaceConnection(ws: WebSocket): void {
-    if (this.ws) {
-      try {
-        this.ws.close(1001, "replaced");
-      } catch {
-        /* ignore */
-      }
-    }
+  private async replaceConnection(ws: WebSocket): Promise<void> {
+    this.disconnect("replaced");
     this.ws = ws;
+    this.startPing();
 
+    this.measure("connected");
+    await this.flushQueue();
+  }
+
+  private startPing(): void {
     if (this.pingTimer) clearInterval(this.pingTimer);
     this.pingTimer = setInterval(() => {
       if (this.ws?.readyState === WebSocket.OPEN) {
@@ -196,8 +222,28 @@ export class GatewaySession implements DurableObject {
         this.ws.send(JSON.stringify(msg));
       }
     }, PING_INTERVAL_MS);
+  }
 
-    this.flushQueue();
+  private disconnect(reason?: string): void {
+    const socket = this.ws;
+    this.ws = null;
+    if (socket) {
+      this.measure("disconnected");
+      if (reason) {
+        try {
+          socket.close(1000, reason);
+        } catch {
+          /* socket already closed */
+        }
+      }
+    }
+    if (this.pingTimer) clearInterval(this.pingTimer);
+    this.pingTimer = null;
+    for (const pending of this.pending.values()) {
+      clearTimeout(pending.timer);
+      pending.reject(new Error("WebSocket closed"));
+    }
+    this.pending.clear();
   }
 
   async webSocketMessage(
@@ -226,17 +272,7 @@ export class GatewaySession implements DurableObject {
     // O callback do socket anterior pode chegar depois que uma reconexão já
     // instalou outro socket. Nunca deixe esse callback apagar a conexão viva.
     if (this.ws !== ws) return;
-    this.ws = null;
-    if (this.pingTimer) {
-      clearInterval(this.pingTimer);
-      this.pingTimer = null;
-    }
-    // Rejeita todos os pending em voo
-    for (const [id, p] of this.pending) {
-      clearTimeout(p.timer);
-      p.reject(new Error("WebSocket closed"));
-      this.pending.delete(id);
-    }
+    this.disconnect();
   }
 
   async webSocketError(ws: WebSocket, _error: unknown): Promise<void> {
@@ -267,7 +303,7 @@ export class GatewaySession implements DurableObject {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
       await this.enqueue(
         request.method,
-        new URL(request.url).pathname,
+        new URL(request.url).pathname + new URL(request.url).search,
         headers,
         bodyB64,
       );
@@ -276,6 +312,7 @@ export class GatewaySession implements DurableObject {
       });
     }
 
+    this.measure("forwarded");
     const id = crypto.randomUUID();
     const msg: GatewayMessage = {
       type: "request",
@@ -289,6 +326,7 @@ export class GatewaySession implements DurableObject {
     return new Promise<Response>((resolve) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
+        this.measure("timeout");
         resolve(new Response("Gateway Timeout", { status: 504 }));
       }, FORWARD_TIMEOUT_MS);
 
@@ -305,7 +343,12 @@ export class GatewaySession implements DurableObject {
             }),
           );
         },
-        reject: () => resolve(new Response("Bad Gateway", { status: 502 })),
+        // A request already sent may have produced effects. Never replay it
+        // automatically after a disconnect.
+        reject: () =>
+          resolve(
+            Response.json({ error: "delivery_unknown" }, { status: 503 }),
+          ),
         timer,
       });
 
@@ -320,7 +363,7 @@ export class GatewaySession implements DurableObject {
     body: string,
   ): Promise<void> {
     const now = Date.now();
-    this.queue = this.queue.filter((q) => now - q.enqueuedAt < this.ttlMs);
+    this.expireQueue(now);
     this.queue.push({
       id: crypto.randomUUID(),
       method,
@@ -329,35 +372,66 @@ export class GatewaySession implements DurableObject {
       body,
       enqueuedAt: now,
     });
+    await this.persistQueue();
+    this.measure("queued");
+  }
+
+  private expireQueue(now: number): void {
+    const before = this.queue.length;
+    this.queue = this.queue.filter(
+      (item) => now - item.enqueuedAt < this.ttlMs,
+    );
+    if (before > this.queue.length)
+      this.measure("expired", before - this.queue.length);
+  }
+
+  private async persistQueue(): Promise<void> {
     await this.state.storage.put("queue", this.queue);
-    await this.state.storage.setAlarm(now + this.ttlMs + 1000);
+    const oldest = this.queue[0];
+    if (oldest) {
+      await this.state.storage.setAlarm(oldest.enqueuedAt + this.ttlMs);
+    } else {
+      await this.state.storage.deleteAlarm();
+    }
   }
 
   async alarm(): Promise<void> {
-    const now = Date.now();
-    this.queue = this.queue.filter((q) => now - q.enqueuedAt < this.ttlMs);
-    await this.state.storage.put("queue", this.queue);
+    this.expireQueue(Date.now());
+    await this.persistQueue();
   }
 
-  private flushQueue(): void {
-    if (!this.ws || this.queue.length === 0) return;
-    const msg: GatewayMessage = { type: "queued", items: [...this.queue] };
-    this.ws.send(JSON.stringify(msg));
-    this.queue = [];
-    void this.state.storage.put("queue", this.queue);
-  }
-
-  private handleRevoke(): Response {
-    if (this.ws) {
-      try {
-        this.ws.close(1000, "revoked");
-      } catch {
-        /* ignore */
-      }
-      this.ws = null;
+  private async flushQueue(): Promise<void> {
+    if (!this.ws) return;
+    this.expireQueue(Date.now());
+    if (this.queue.length) {
+      const count = this.queue.length;
+      const msg: GatewayMessage = { type: "queued", items: [...this.queue] };
+      this.ws.send(JSON.stringify(msg));
+      this.queue = [];
+      this.measure("flushed", count);
     }
+    await this.persistQueue();
+  }
+
+  private measure(event: GatewayEvent, amount = 1): void {
+    const update = this.state.storage.transaction(async (txn) => {
+      const operations =
+        (await txn.get<GatewayOperations>("operations")) ??
+        emptyOperations(Date.now());
+      operations.counts[event] += amount;
+      await txn.put("operations", operations);
+    });
+    // A medição não pode impedir a entrega do tráfego.
+    this.state.waitUntil(
+      update.catch(() => console.warn("gateway_operations_write_failed")),
+    );
+  }
+
+  private async handleRevoke(): Promise<Response> {
+    this.disconnect("revoked");
     this.queue = [];
-    // Persiste limpeza da fila na próxima escrita (próximo enqueue ou alarm)
+    await this.persistQueue();
+    this.measure("revoked");
     return Response.json({ revoked: true });
   }
 }
