@@ -53,7 +53,13 @@ export class GatewaySession implements DurableObject {
         .filter((socket) => socket.readyState === WebSocket.OPEN);
       this.ws = sockets[0] ?? null;
       for (const socket of sockets.slice(1)) socket.close(1001, "replaced");
-      if (this.ws) this.startPing();
+      this.expireQueue(Date.now());
+      if (this.ws) {
+        this.startPing();
+        await this.flushQueue();
+      } else {
+        await this.persistQueue();
+      }
     });
   }
 
@@ -337,7 +343,12 @@ export class GatewaySession implements DurableObject {
             }),
           );
         },
-        reject: () => resolve(new Response("Bad Gateway", { status: 502 })),
+        // A request already sent may have produced effects. Never replay it
+        // automatically after a disconnect.
+        reject: () =>
+          resolve(
+            Response.json({ error: "delivery_unknown" }, { status: 503 }),
+          ),
         timer,
       });
 

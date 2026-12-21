@@ -40,7 +40,7 @@ jobs:
           all-extras: "false"
           working-directory: .
       - name: Test repository utilities
-        run: uv run pytest utils/test_checks.py utils/test_workflows.py utils/test_update_channel.py
+        run: uv run pytest utils/test_checks.py utils/test_workflows.py utils/test_update_channel.py utils/test_doctor.py
       - name: Type check
         run: pnpm run typecheck
       - name: Unit tests

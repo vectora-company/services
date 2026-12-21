@@ -49,8 +49,9 @@ export function configFor(provider: string, env: Env): OAuthConfig | null {
       clientSecret: env.GITHUB_OAUTH_CLIENT_SECRET,
       authorizeUrl: "https://github.com/login/oauth/authorize",
       tokenUrl: "https://github.com/login/oauth/access_token",
-      scopes: "repo,user:email,read:org",
+      scopes: "repo user:email read:org offline_access",
       callbackPath: "/oauth/integrations/github/callback",
+      refresh: true,
     };
   }
   if (
@@ -66,6 +67,7 @@ export function configFor(provider: string, env: Env): OAuthConfig | null {
       tokenUrl: `${base}/oauth/token`,
       scopes: "api read_repository write_repository read_user",
       callbackPath: "/oauth/integrations/gitlab/callback",
+      refresh: true,
     };
   }
   if (
@@ -249,18 +251,22 @@ oauth.post("/integrations/:provider/refresh", async (c) => {
         refresh_token: input.data.refreshToken,
       }),
     );
-    if (!response.ok) {
-      const error = (await response.json().catch(() => null)) as {
-        error?: unknown;
-      } | null;
-      if (error?.error === "invalid_grant")
-        return c.json({ error: "refresh_revoked" }, 401);
+    const data = (await response.json().catch(() => null)) as Record<
+      string,
+      unknown
+    > | null;
+    // GitHub can return an OAuth error in a successful HTTP response.
+    if (
+      data?.error === "invalid_grant" ||
+      data?.error === "bad_refresh_token" ||
+      data?.error === "invalid_refresh_token"
+    )
+      return c.json({ error: "refresh_revoked" }, 401);
+    if (!response.ok || !data || data.error)
       return c.json(
         { error: "refresh_unavailable" },
-        response.status >= 500 ? 503 : 502,
+        response.status >= 500 || response.status === 429 ? 503 : 502,
       );
-    }
-    const data = (await response.json()) as Record<string, unknown>;
     if (typeof data.access_token !== "string" || !data.access_token)
       return c.json({ error: "refresh_failed" }, 502);
     return c.json(

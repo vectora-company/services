@@ -69,7 +69,14 @@ def check_worker_config(path: Path) -> Check:
             if not problems
             else "Ausentes ou inválidos: " + ", ".join(problems),
         )
-    except (OSError, tomllib.TOMLDecodeError, KeyError, TypeError) as error:
+    except (
+        OSError,
+        UnicodeError,
+        tomllib.TOMLDecodeError,
+        KeyError,
+        TypeError,
+        AttributeError,
+    ) as error:
         return Check(
             "wrangler", False, f"Configuração inválida: {type(error).__name__}"
         )

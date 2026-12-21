@@ -602,7 +602,7 @@ def _action_help(target, source, env):
     scons tests-edge       o mesmo que `scons tests`
     scons coverage         scons tests COM relatório de cobertura
     scons coverage-edge    o mesmo que `scons coverage`
-    scons doctor           diagnóstico local somente leitura, sem rede
+    scons doctor           diagnóstico local sem rede (SCons pode gravar seu cache)
     scons lint             tsc --noEmit
     scons clean            remove coverage/, dist/ e .wrangler/tmp
 

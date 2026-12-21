@@ -31,7 +31,7 @@ jobs:
           all-extras: "false"
           working-directory: .
       - name: Run repository utility tests
-        run: uv run pytest -q utils/test_checks.py utils/test_workflows.py utils/test_update_channel.py
+        run: uv run pytest -q utils/test_checks.py utils/test_workflows.py utils/test_update_channel.py utils/test_doctor.py
 
   commitlint:
     name: Verify PR title (Conventional Commits)

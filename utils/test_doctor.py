@@ -31,3 +31,11 @@ def test_report_has_no_secrets_and_is_serializable():
     assert checks
     assert all(set(item) == {"name", "ok", "detail"} for item in checks)
     assert isinstance(json.dumps(checks), str)
+
+
+def test_malformed_config_types_are_reported_without_traceback(tmp_path: Path):
+    config = tmp_path / "wrangler.toml"
+    config.write_text('durable_objects = "invalid"\n')
+    result = check_worker_config(config)
+    assert not result.ok
+    assert "Configuração inválida" in result.detail
