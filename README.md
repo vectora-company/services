@@ -66,7 +66,7 @@ conectado, ou enfileirados (TTL 10min) se offline.
 responsabilidade, tudo sobre D1 (sem RLS — autorização é código, em cada
 handler):
 
-- `/auth/*` — signup, login, magic-link e verificação de e-mail são **públicos**; `logout` e `me` são **Free**.
+- `/auth/*` — signup, login, magic-link e verificação de e-mail são **públicos**; `logout` e `me` são **Free**. `/auth/oauth/*` é o login com GitHub e Google (botão único: identidade nova cria a conta, conhecida entra, e-mail verificado vincula) — contrato e configuração em [docs/oauth-login.md](docs/oauth-login.md).
 - `/profile/*` — **Free.** Dados de perfil da conta.
 - `/billing/*` — **Free**, exceto o webhook (público, assinado). Checkout/portal/webhooks (Stripe INTL + Asaas BR), sessão
   web autenticada por cookie.
@@ -150,7 +150,10 @@ alterações avulsas de schema no workflow ou no preflight.
   `TURNSTILE_SECRET_KEY` (anti-bot); `STRIPE_SECRET_KEY`,
   `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_PRO_USD` (billing INTL);
   `ASAAS_API_KEY`, `ASAAS_API_URL`, `ASAAS_WEBHOOK_SECRET` (billing BR);
-  `GITHUB_TOKEN` (descoberta de skills da Library no GitHub, necessário para a
+  `GITHUB_LOGIN_OAUTH_CLIENT_ID`, `GITHUB_LOGIN_OAUTH_CLIENT_SECRET`,
+  `GOOGLE_LOGIN_OAUTH_CLIENT_ID`, `GOOGLE_LOGIN_OAUTH_CLIENT_SECRET` (login
+  com GitHub/Google, cadastro separado do das integrações — ver
+  docs/oauth-login.md); `GITHUB_TOKEN` (descoberta de skills da Library no GitHub, necessário para a
   busca autenticada de `SKILL.md`; sem ele a descoberta de terceiros fica
   desabilitada).
 

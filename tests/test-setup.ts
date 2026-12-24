@@ -26,6 +26,8 @@ import removeCatalogTablesSql from "../migrations/0009_remove_catalog_tables.sql
 import libraryMigrationSql from "../migrations/0008_library.sql?raw";
 // @ts-expect-error — Vite `?raw` import, resolvido em build/test time (esbuild).
 import removeRetiredTablesSql from "../migrations/0007_remove_retired_tables.sql?raw";
+// @ts-expect-error Vite resolves raw SQL imports.
+import oauthIdentitiesMigration from "../migrations/0014_oauth_identities.sql?raw";
 
 // Guarda de rede hermética. O `queueConsumers: ["vectora-email"]` do
 // vitest.config faz o miniflare ENTREGAR de verdade os emails enfileirados
@@ -96,4 +98,5 @@ beforeAll(async () => {
   await applyMigration(deviceChallengesMigration as string);
   await applyMigration(engineOAuthMigration as string);
   await applyMigration(removeCatalogTablesSql as string);
+  await applyMigration(oauthIdentitiesMigration as string);
 });

@@ -18,6 +18,12 @@ export interface Env {
   GITLAB_BASE_URL?: string;
   GOOGLE_OAUTH_CLIENT_ID?: string;
   GOOGLE_OAUTH_CLIENT_SECRET?: string;
+  // Login com GitHub/Google (src/auth/oauth-login.ts): cadastro próprio no
+  // provedor, escopo só de identidade, separado das integrações acima.
+  GITHUB_LOGIN_OAUTH_CLIENT_ID?: string;
+  GITHUB_LOGIN_OAUTH_CLIENT_SECRET?: string;
+  GOOGLE_LOGIN_OAUTH_CLIENT_ID?: string;
+  GOOGLE_LOGIN_OAUTH_CLIENT_SECRET?: string;
   GATEWAY_URL: string;
   MAX_PAYLOAD_BYTES: string;
   QUEUE_TTL_MS: string;

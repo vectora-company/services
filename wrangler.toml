@@ -147,6 +147,11 @@ OAUTH_PUBLIC_URL = "https://services.vectora.company"
 #   GITHUB_OAUTH_CLIENT_ID / GITHUB_OAUTH_CLIENT_SECRET — OAuth App da Vectora LTDA
 #   GITLAB_OAUTH_CLIENT_ID / GITLAB_OAUTH_CLIENT_SECRET — OAuth App da Vectora LTDA
 #   GOOGLE_OAUTH_CLIENT_ID / GOOGLE_OAUTH_CLIENT_SECRET — OAuth App da Vectora LTDA
+#   GITHUB_LOGIN_OAUTH_CLIENT_ID / GITHUB_LOGIN_OAUTH_CLIENT_SECRET — login
+#                            com GitHub (cadastro próprio, escopo só de
+#                            identidade; docs/oauth-login.md)
+#   GOOGLE_LOGIN_OAUTH_CLIENT_ID / GOOGLE_LOGIN_OAUTH_CLIENT_SECRET — login
+#                            com Google (idem)
 #   RESEND_API_KEY         — auth/billing/gdpr/waitlist: envio de email transacional
 #   TURNSTILE_SECRET_KEY   — auth/waitlist: verificação anti-bot (opcional em dev)
 #   STRIPE_SECRET_KEY      — billing: API Stripe (clientes INTL)
