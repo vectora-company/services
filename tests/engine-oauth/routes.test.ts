@@ -60,11 +60,11 @@ describe("Engine OAuth broker", () => {
     const { device, token } = await setup();
     const bindings = {
       ...env,
-      OAUTH_ENABLED_PROVIDERS: "figma",
+      OAUTH_ENABLED_PROVIDERS: "figma,slack",
       FIGMA_OAUTH_CLIENT_ID: "client",
       FIGMA_OAUTH_CLIENT_SECRET: "secret",
-      GITHUB_OAUTH_CLIENT_ID: "client",
-      GITHUB_OAUTH_CLIENT_SECRET: "secret",
+      SLACK_OAUTH_CLIENT_ID: "client",
+      SLACK_OAUTH_CLIENT_SECRET: "secret",
     };
     const fetchProvider = vi.fn(async () =>
       Response.json({
@@ -96,7 +96,7 @@ describe("Engine OAuth broker", () => {
     expect(calls[0]?.[0]).toBe("https://api.figma.com/v1/oauth/refresh");
     expect(String(calls[0]?.[1].body)).not.toContain("grant_type");
     const unsupported = await post(
-      "/github/refresh",
+      "/slack/refresh",
       token,
       {
         deviceId: device,
