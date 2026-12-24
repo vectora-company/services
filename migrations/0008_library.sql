@@ -79,6 +79,7 @@ SELECT
   s.updated_at
 FROM skills_catalog s
 WHERE COALESCE(s.package_name, '') NOT LIKE '@vectora/%'
+  AND COALESCE(s.package_name, '') NOT LIKE '@vectora-ai/%'
   AND s.id NOT LIKE 'vectora/%'
   AND s.id NOT LIKE 'vectora-%'
   AND s.id = (
@@ -95,6 +96,7 @@ SELECT
   s.version, s.source, 'ready', s.updated_at
 FROM skills_catalog s
 WHERE COALESCE(s.package_name, '') NOT LIKE '@vectora/%'
+  AND COALESCE(s.package_name, '') NOT LIKE '@vectora-ai/%'
   AND s.id NOT LIKE 'vectora/%'
   AND s.id NOT LIKE 'vectora-%';
 

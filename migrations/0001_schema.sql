@@ -594,5 +594,6 @@ CREATE INDEX IF NOT EXISTS feature_sessions_org_idx
 -- mantém a limpeza efetiva quando o schema é reaplicado em um banco existente.
 DELETE FROM skills_catalog
 WHERE package_name LIKE '@vectora/%'
+   OR package_name LIKE '@vectora-ai/%'
    OR id LIKE 'vectora/%'
    OR id LIKE 'vectora-%';
