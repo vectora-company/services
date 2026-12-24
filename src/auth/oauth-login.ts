@@ -354,8 +354,9 @@ async function githubProfile(accessToken: string): Promise<ProviderProfile> {
   // O e-mail público do perfil pode faltar ou não ser o primário; a lista
   // autenticada diz qual é o primário e se o GitHub o verificou.
   const primary =
-    emails.find((entry) => entry.primary) ??
+    emails.find((entry) => entry.primary && entry.verified) ??
     emails.find((entry) => entry.verified) ??
+    emails.find((entry) => entry.primary) ??
     emails[0];
   return {
     subject: String(user.id),
