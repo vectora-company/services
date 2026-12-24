@@ -68,6 +68,10 @@ transferência de propriedade exige que o novo dono tenha Pro.
 | `/auth/verify`                                     | public | código de verificação de e-mail                      |
 | `/auth/login`                                      | public | e-mail e senha                                       |
 | `/auth/magic-link`                                 | public | link enviado por e-mail                              |
+| `GET /auth/oauth/providers`                        | public | provedores de login configurados                     |
+| `POST /auth/oauth/:provider/start`                 | public | inicia login GitHub/Google com PKCE e verificador    |
+| `GET /auth/oauth/:provider/callback`               | public | retorno do provedor, validado pelo state             |
+| `POST /auth/oauth/:provider/result/:state`         | public | entrega única da sessão mediante verificador         |
 | `/license/validate`                                | public | Vectora token no corpo                               |
 | `/license/agent-login`                             | public | e-mail e senha, devolve o Vectora token              |
 | `/billing/webhooks`                                | public | assinatura do Stripe e do Asaas                      |

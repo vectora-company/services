@@ -23,6 +23,8 @@ import { verifyTurnstile } from "../lib/turnstile";
 import { verifyEmailHtml, magicLinkHtml } from "../lib/email";
 import { enqueueEmail } from "../lib/queue";
 import { userIdForVectoraToken } from "../billing/access";
+import { createAccount } from "./accounts";
+import { oauthLogin } from "./oauth-login";
 
 export const auth = new Hono<{ Bindings: Env }>();
 
@@ -34,6 +36,7 @@ interface UserRow {
   email: string;
   password_hash: string;
   full_name: string;
+  avatar_url: string | null;
   country: string;
   language: string;
   email_verified: number;
@@ -45,44 +48,6 @@ function randomHex(bytes: number): string {
   return Array.from(arr)
     .map((b) => b.toString(16).padStart(2, "0"))
     .join("");
-}
-
-/** Aplica um presente 'pending' com esse email no signup (podia ter sido
- * concedido antes mesmo da conta existir — ver admin/routes.ts). */
-async function applyPendingGift(
-  db: D1Database,
-  userId: string,
-  email: string,
-): Promise<void> {
-  const gift = await db
-    .prepare(
-      "SELECT id, duration_months FROM gifts WHERE email = ? AND status = 'pending'",
-    )
-    .bind(email)
-    .first<{ id: string; duration_months: number | null }>();
-  if (!gift) return;
-
-  const currentPeriodEnd = gift.duration_months
-    ? (() => {
-        const d = new Date();
-        d.setMonth(d.getMonth() + gift.duration_months!);
-        return d.toISOString();
-      })()
-    : null;
-
-  await db
-    .prepare(
-      "UPDATE subscriptions SET tier = 'pro', status = 'active', provider = 'gift', current_period_end = ?, updated_at = datetime('now') WHERE user_id = ?",
-    )
-    .bind(currentPeriodEnd, userId)
-    .run();
-
-  await db
-    .prepare(
-      "UPDATE gifts SET status = 'claimed', claimed_user_id = ?, claimed_at = datetime('now') WHERE id = ?",
-    )
-    .bind(userId, gift.id)
-    .run();
 }
 
 async function createEmailVerification(
@@ -141,33 +106,13 @@ auth.post("/signup", async (c) => {
   if (existing) return c.json({ error: "email_taken" }, 409);
 
   const country: "BR" | "INTL" = body.country === "BR" ? "BR" : "INTL";
-  const userId = crypto.randomUUID();
-  const passwordHash = await hashPassword(body.password);
-
-  await c.env.DB.prepare(
-    "INSERT INTO users (id, email, password_hash, full_name, country) VALUES (?, ?, ?, ?, ?)",
-  )
-    .bind(userId, email, passwordHash, body.name, country)
-    .run();
-
-  // Token de licença (VECTORA_TOKEN) — recuperável a qualquer momento pelo
-  // dashboard (GET /license/token/reveal), identifica a conta e o plano
-  // ativo (free ou pro) pro app local. Todo signup recebe um, mesmo Free.
-  const rawToken = randomHex(32);
-  const tokenHash = await sha256Hex(rawToken);
-  await c.env.DB.prepare(
-    "INSERT INTO tokens (id, user_id, token, token_hash) VALUES (?, ?, ?, ?)",
-  )
-    .bind(crypto.randomUUID(), userId, rawToken, tokenHash)
-    .run();
-
-  await c.env.DB.prepare(
-    "INSERT INTO subscriptions (id, user_id, tier, status, currency, trial_ends_at) VALUES (?, ?, 'free', 'active', ?, NULL)",
-  )
-    .bind(crypto.randomUUID(), userId, country === "BR" ? "BRL" : "USD")
-    .run();
-
-  await applyPendingGift(c.env.DB, userId, email);
+  const userId = await createAccount(c.env.DB, {
+    email,
+    name: body.name,
+    country,
+    passwordHash: await hashPassword(body.password),
+    emailVerified: false,
+  });
 
   const verifyToken = await createEmailVerification(
     c.env.DB,
@@ -302,7 +247,7 @@ auth.get("/me", async (c) => {
   if (!userId) return c.json({ error: "unauthorized" }, 401);
 
   const user = await c.env.DB.prepare(
-    "SELECT id, email, full_name, country, language, email_verified, role FROM users WHERE id = ?",
+    "SELECT id, email, full_name, avatar_url, country, language, email_verified, role FROM users WHERE id = ?",
   )
     .bind(userId)
     .first<UserRow>();
@@ -312,6 +257,7 @@ auth.get("/me", async (c) => {
     id: user.id,
     email: user.email,
     full_name: user.full_name,
+    avatar_url: user.avatar_url,
     country: user.country,
     language: user.language,
     email_verified: Boolean(user.email_verified),
@@ -334,3 +280,6 @@ export async function requireUserId(c: {
   if (!vectoraToken) return null;
   return userIdForVectoraToken(c.env, vectoraToken);
 }
+
+// Login com GitHub e Google (docs/oauth-login.md).
+auth.route("/oauth", oauthLogin);
